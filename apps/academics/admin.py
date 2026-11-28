@@ -21,6 +21,6 @@ class CourseAdmin(admin.ModelAdmin):
 
 @admin.register(AcademicGroup)
 class AcademicGroupAdmin(admin.ModelAdmin):
-    list_display = ("name", "course", "period")
-    list_filter = ("period", "course")
+    list_display = ("name", "course", "period", "teacher")
+    list_filter = ("period", "course", "teacher")
     inlines = (GroupEnrollmentInline,)

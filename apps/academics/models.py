@@ -44,6 +44,14 @@ class AcademicGroup(models.Model):
     period = models.ForeignKey(
         AcademicPeriod, on_delete=models.PROTECT, related_name="groups", verbose_name="periodo"
     )
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="taught_groups",
+        verbose_name="docente asignado",
+        null=True,
+        blank=True,
+    )
     name = models.CharField("grupo o sección", max_length=30)
     students = models.ManyToManyField(
         settings.AUTH_USER_MODEL,

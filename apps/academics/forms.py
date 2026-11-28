@@ -75,7 +75,13 @@ class AcademicPeriodForm(forms.ModelForm):
 class AcademicGroupForm(forms.ModelForm):
     class Meta:
         model = AcademicGroup
-        fields = ("course", "period", "name")
+        fields = ("course", "period", "name", "teacher")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["teacher"].queryset = User.objects.filter(
+            is_active=True, groups__name="Docente"
+        ).order_by("last_name", "first_name", "username").distinct()
 
 
 class GroupEnrollmentForm(forms.ModelForm):

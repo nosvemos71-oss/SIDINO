@@ -20,6 +20,7 @@ urlpatterns = [
         include("apps.users.urls"),
     ),
     path("academics/", include("apps.academics.urls")),
+    path("grades/", include("apps.grades.urls")),
 
     # Rutas principales de SIDINO
     path("", include("apps.core.urls")),
