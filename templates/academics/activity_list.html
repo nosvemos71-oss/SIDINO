@@ -1,0 +1,101 @@
+{% extends "layouts/dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Actividades | SIDINO{% endblock %}
+{% block user_name %}{{ role }}{% endblock %}
+{% block user_role %}{{ role_description }}{% endblock %}
+{% block avatar %}{{ role|slice:":1" }}{% endblock %}
+{% block topbar_name %}{{ role }}{% endblock %}
+{% block topbar_role %}{{ role_description }}{% endblock %}
+{% block topbar_avatar %}{{ role|slice:":1" }}{% endblock %}
+{% block breadcrumb %}{{ role }} / Actividades{% endblock %}
+{% block page_title %}Actividades{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboards/modules.css' %}">
+{% endblock %}
+
+{% block navigation %}
+{% for item in navigation %}
+<a href="{{ item.1 }}" class="nav-link {% if active_url == item.1 %}active{% endif %}">
+    <i class="fa-solid {{ item.2 }}"></i>
+    <span>{{ item.0 }}</span>
+</a>
+{% endfor %}
+{% endblock %}
+
+{% block content %}
+<div class="module-dashboard">
+    {% for message in messages %}
+    <div class="module-message module-message-{{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+
+    <div class="module-welcome">
+        <div>
+            <span class="module-eyebrow">SIDINO · {{ role|upper }}</span>
+            <h2>Actividades académicas</h2>
+            <p>Consulta las actividades y sus archivos PDF asociados.</p>
+        </div>
+        <i class="fa-solid fa-book-open"></i>
+    </div>
+
+    <div class="module-table-panel">
+        <div class="module-table-header">
+            <div>
+                <span class="module-eyebrow">MATERIALES ACADÉMICOS</span>
+                <h3>Actividades publicadas</h3>
+            </div>
+            {% if can_create %}
+            <a href="{% url 'docente_activity_create' %}" class="module-action-button">
+                <i class="fa-solid fa-plus"></i>
+                Agregar actividad
+            </a>
+            {% endif %}
+            <input type="search" id="moduleSearch" placeholder="Buscar actividades...">
+        </div>
+
+        <div class="module-table-wrapper">
+            <table class="module-table" id="moduleTable">
+                <thead>
+                    <tr>
+                        <th>Actividad</th>
+                        <th>Grupo</th>
+                        <th>Asignatura</th>
+                        <th>Comentarios</th>
+                        <th>Publicación</th>
+                        <th>Archivo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for activity in activities %}
+                    <tr>
+                        <td>{{ activity.titulo }}</td>
+                        <td>{{ activity.asignacion.grupo.etiqueta }}</td>
+                        <td>{{ activity.asignacion.asignatura.nombre }}</td>
+                        <td>{{ activity.comentarios|linebreaksbr }}</td>
+                        <td>{{ activity.creada_en|date:"d/m/Y H:i" }}</td>
+                        <td>
+                            <a href="{% url 'activity_download' activity.pk %}">
+                                Descargar PDF
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="6">Todavía no hay actividades disponibles.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="module-table-footer">
+            <span>{{ activities|length }} actividades disponibles</span>
+            <span>SIDINO · Gestión institucional</span>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/dashboards/modules.js' %}"></script>
+{% endblock %}

@@ -26,6 +26,9 @@
 <a href="/dashboard/estudiante/notas/" class="nav-link">
     <i class="fa-solid fa-clipboard-list"></i><span>Mis notas</span>
 </a>
+<a href="/dashboard/estudiante/contenido/" class="nav-link">
+    <i class="fa-solid fa-book-open"></i><span>Actividades</span>
+</a>
 <a href="/dashboard/estudiante/horarios/" class="nav-link">
     <i class="fa-solid fa-calendar-days"></i><span>Horarios</span>
 </a>
@@ -73,7 +76,7 @@
                 y conoce tu progreso escolar.
             </p>
 
-            <a href="#" class="student-primary-button">
+            <a href="{% url 'estudiante_notas' %}" class="student-primary-button">
                 <i class="fas fa-graduation-cap"></i>
                 Consultar mis notas
             </a>
@@ -150,7 +153,7 @@
 
         <div class="student-quick-grid">
 
-            <a href="#" class="student-quick-card">
+            <a href="{% url 'estudiante_notas' %}" class="student-quick-card">
                 <div class="student-quick-icon blue">
                     <i class="fas fa-graduation-cap"></i>
                 </div>
@@ -183,7 +186,7 @@
                 <i class="fas fa-arrow-right student-quick-arrow"></i>
             </a>
 
-            <a href="#" class="student-quick-card">
+            <a href="{% url 'estudiante_observaciones' %}" class="student-quick-card">
                 <div class="student-quick-icon orange">
                     <i class="fas fa-comment-dots"></i>
                 </div>
@@ -207,7 +210,7 @@
                 <p>Resumen de tus calificaciones por asignatura.</p>
             </div>
 
-            <a href="#" class="student-see-more">
+            <a href="{% url 'estudiante_notas' %}" class="student-see-more">
                 Ver todas <i class="fas fa-arrow-right"></i>
             </a>
         </div>
@@ -440,7 +443,7 @@
 
             </div>
 
-            <a href="#" class="student-observations-link">
+            <a href="{% url 'estudiante_observaciones' %}" class="student-observations-link">
                 Ver todas las observaciones
                 <i class="fas fa-arrow-right"></i>
             </a>

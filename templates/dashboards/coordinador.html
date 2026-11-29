@@ -43,6 +43,10 @@
     <i class="fa-solid fa-chalkboard-user"></i>
     <span>Docentes</span>
 </a>
+<a href="/dashboard/coordinador/asignaciones/" class="nav-link">
+    <i class="fa-solid fa-link"></i>
+    <span>Asignaciones</span>
+</a>
 
 <span class="nav-section-title">INSTITUCIÓN</span>
 
@@ -98,7 +102,7 @@
                 desde un solo lugar.
             </p>
 
-            <a href="#" class="coordinator-welcome-button">
+            <a href="{% url 'coordinador_observaciones' %}" class="coordinator-welcome-button">
                 <i class="fas fa-clipboard-list"></i>
                 Gestionar observaciones
             </a>
@@ -213,7 +217,7 @@
         <div class="coordinator-quick-grid">
 
 
-            <a href="#" class="coordinator-quick-card">
+            <a href="{% url 'coordinador_observaciones' %}" class="coordinator-quick-card">
 
                 <div class="coordinator-quick-icon quick-observations">
                     <i class="fas fa-clipboard-list"></i>
@@ -314,7 +318,7 @@
                     </p>
                 </div>
 
-                <a href="#" class="coordinator-primary-button">
+                <a href="{% url 'coordinador_observaciones' %}" class="coordinator-primary-button">
                     Consultar seguimiento
                     <i class="fas fa-arrow-right"></i>
                 </a>

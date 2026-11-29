@@ -1,0 +1,129 @@
+{% extends 'layouts/dashboard_base.html' %}
+{% load static %}
+
+{% block title %}Panel de administración | SIDINO{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboards/administrativo.css' %}">
+{% endblock %}
+
+{% block avatar %}AD{% endblock %}
+{% block user_name %}{{ request.user.get_username }}{% endblock %}
+{% block user_role %}Administrador del sistema{% endblock %}
+
+{% block topbar_avatar %}AD{% endblock %}
+{% block topbar_name %}{{ request.user.get_username }}{% endblock %}
+{% block topbar_role %}Administrador del sistema{% endblock %}
+
+{% block breadcrumb %}Inicio / Administración{% endblock %}
+{% block page_title %}Panel de administración{% endblock %}
+
+{% block navigation %}
+<a href="{% url 'dashboard_admin' %}" class="nav-link active">
+    <i class="fa-solid fa-house"></i>
+    <span>Inicio</span>
+</a>
+
+<a href="{% url 'admin:index' %}" class="nav-link">
+    <i class="fa-solid fa-screwdriver-wrench"></i>
+    <span>Administración de Django</span>
+</a>
+{% endblock %}
+
+{% block sidebar_footer %}
+<form action="{% url 'logout' %}" method="post" class="logout-form">
+    {% csrf_token %}
+    <button type="submit" class="nav-link logout-link">
+        <i class="fa-solid fa-right-from-bracket"></i>
+        <span>Cerrar sesión</span>
+    </button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="admin-dashboard">
+    <section class="admin-welcome">
+        <div class="admin-welcome-text">
+            <span class="admin-welcome-label">ADMINISTRACIÓN DEL SISTEMA</span>
+            <h2>Bienvenido, {{ request.user.get_username }}</h2>
+            <p>
+                Administra los usuarios, roles y datos institucionales desde
+                las herramientas de SIDINO.
+            </p>
+            <a href="{% url 'admin:index' %}" class="admin-welcome-button">
+                <i class="fa-solid fa-screwdriver-wrench"></i>
+                Abrir administración de Django
+            </a>
+        </div>
+        <div class="admin-welcome-illustration">
+            <div class="admin-illustration-circle">
+                <i class="fa-solid fa-user-shield"></i>
+            </div>
+            <div class="admin-floating-icon admin-float-one">
+                <i class="fa-solid fa-users"></i>
+            </div>
+            <div class="admin-floating-icon admin-float-two">
+                <i class="fa-solid fa-key"></i>
+            </div>
+            <div class="admin-floating-icon admin-float-three">
+                <i class="fa-solid fa-school"></i>
+            </div>
+        </div>
+    </section>
+
+    <section class="admin-section">
+        <div class="admin-section-header">
+            <div>
+                <h3>Accesos de administración</h3>
+                <p>Enlaces a las áreas de gestión del sistema.</p>
+            </div>
+        </div>
+
+        <div class="admin-quick-grid">
+            <a href="{% url 'admin:auth_user_changelist' %}" class="admin-quick-card">
+                <span class="admin-quick-icon quick-students">
+                    <i class="fa-solid fa-users"></i>
+                </span>
+                <div class="admin-quick-info">
+                    <h4>Usuarios</h4>
+                    <p>Gestiona las cuentas de acceso.</p>
+                </div>
+                <i class="fa-solid fa-arrow-right admin-quick-arrow"></i>
+            </a>
+
+            <a href="{% url 'admin:auth_group_changelist' %}" class="admin-quick-card">
+                <span class="admin-quick-icon quick-bulletins">
+                    <i class="fa-solid fa-user-shield"></i>
+                </span>
+                <div class="admin-quick-info">
+                    <h4>Roles y grupos</h4>
+                    <p>Administra grupos y permisos.</p>
+                </div>
+                <i class="fa-solid fa-arrow-right admin-quick-arrow"></i>
+            </a>
+
+            <a href="{% url 'admin:academics_asignatura_changelist' %}" class="admin-quick-card">
+                <span class="admin-quick-icon quick-reports">
+                    <i class="fa-solid fa-book"></i>
+                </span>
+                <div class="admin-quick-info">
+                    <h4>Asignaturas</h4>
+                    <p>Consulta y gestiona las asignaturas.</p>
+                </div>
+                <i class="fa-solid fa-arrow-right admin-quick-arrow"></i>
+            </a>
+
+            <a href="{% url 'admin:index' %}" class="admin-quick-card">
+                <span class="admin-quick-icon quick-history">
+                    <i class="fa-solid fa-table-cells-large"></i>
+                </span>
+                <div class="admin-quick-info">
+                    <h4>Todos los módulos</h4>
+                    <p>Abre el índice completo de administración.</p>
+                </div>
+                <i class="fa-solid fa-arrow-right admin-quick-arrow"></i>
+            </a>
+        </div>
+    </section>
+</div>
+{% endblock %}

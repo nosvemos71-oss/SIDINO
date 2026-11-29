@@ -1,0 +1,70 @@
+{% extends "layouts/dashboard_base.html" %}
+{% load static %}
+
+{% block title %}{{ title }} | SIDINO{% endblock %}
+{% block user_name %}{{ role }}{% endblock %}
+{% block user_role %}{{ role_description }}{% endblock %}
+{% block avatar %}{{ role|slice:":1" }}{% endblock %}
+{% block topbar_name %}{{ role }}{% endblock %}
+{% block topbar_role %}{{ role_description }}{% endblock %}
+{% block topbar_avatar %}{{ role|slice:":1" }}{% endblock %}
+{% block breadcrumb %}{{ role }} / {{ title }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboards/modules.css' %}">
+{% endblock %}
+
+{% block navigation %}
+{% for item in navigation %}
+<a href="{{ item.1 }}" class="nav-link {% if active_url == item.1 %}active{% endif %}">
+    <i class="fa-solid {{ item.2 }}"></i>
+    <span>{{ item.0 }}</span>
+</a>
+{% endfor %}
+{% endblock %}
+
+{% block content %}
+<div class="module-dashboard">
+    {% for message in messages %}
+    <div class="module-message module-message-{{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+
+    <div class="module-welcome">
+        <div>
+            <span class="module-eyebrow">SIDINO · DOCENTE</span>
+            <h2>{{ title }}</h2>
+            <p>Completa la información académica para tus grupos asignados.</p>
+        </div>
+        <i class="fa-solid fa-pen-to-square"></i>
+    </div>
+
+    <form method="post" enctype="multipart/form-data" class="module-report-filters">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div class="module-form-error">{{ form.non_field_errors }}</div>
+        {% endif %}
+        <div class="module-report-filter-fields">
+            {% for field in form %}
+            <div class="module-form-field">
+                {{ field.label_tag }}
+                {{ field }}
+                {% if field.help_text %}
+                <small>{{ field.help_text }}</small>
+                {% endif %}
+                {% for error in field.errors %}
+                <small class="module-form-error">{{ error }}</small>
+                {% endfor %}
+            </div>
+            {% endfor %}
+        </div>
+        <div class="module-form-actions">
+            <button type="submit" class="module-action-button">
+                <i class="fa-solid fa-floppy-disk"></i>
+                {{ submit_label }}
+            </button>
+            <a href="{% url return_url %}" class="module-secondary-button">Cancelar</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
