@@ -1,6 +1,7 @@
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
+from django.db import connection
 
 from .roles import (
     ROLE_GROUP_NAMES,
@@ -36,7 +37,8 @@ def dashboard_coordinador(request):
 
 @role_required("docente")
 def dashboard_docente(request):
-    return render(request, "dashboards/docente.html")
+    from .docente_views import docente_dashboard
+    return docente_dashboard(request)
 
 
 @role_required("estudiante")
@@ -44,9 +46,9 @@ def dashboard_estudiante(request):
     return render(request, "dashboards/estudiante.html")
 
 
-@role_required("acudiente")
 def dashboard_acudiente(request):
-    return render(request, "dashboards/acudiente.html")
+    from .acudiente_views import dashboard_acudiente as portal_acudiente
+    return portal_acudiente(request)
 
 RECTOR_MODULES = {
     "usuarios": {
@@ -481,6 +483,78 @@ PANEL_MODULES = {
         },
     },
 }
+
+
+@role_required("docente")
+def docente_clases(request):
+    """Consulta únicamente las clases asignadas al docente autenticado y sus matrículas."""
+    correo = (request.user.email or "").strip().lower()
+    clases = []
+
+    if correo:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT u.id_usuario
+                   FROM usuario AS u
+                   WHERE LOWER(TRIM(u.correo)) = %s
+                   LIMIT 1""",
+                [correo],
+            )
+            docente = cursor.fetchone()
+
+            if docente:
+                docente_id = docente[0]
+                cursor.execute(
+                    """SELECT aa.id_asignacion, m.nombre, c.nombre,
+                              h.dia, h.hora_inicio, h.hora_fin,
+                              s.nombre, p.nombre, p.anio
+                       FROM asignacion_academica AS aa
+                       INNER JOIN materia AS m ON m.id_materia = aa.id_materia
+                       INNER JOIN curso AS c ON c.id_curso = aa.id_curso
+                       INNER JOIN horario AS h ON h.id_horario = aa.id_horario
+                       INNER JOIN salon AS s ON s.id_salon = aa.id_salon
+                       INNER JOIN periodo_academico AS p ON p.id_periodo = aa.id_periodo
+                       WHERE aa.id_docente = %s
+                       ORDER BY c.nombre, m.nombre""",
+                    [docente_id],
+                )
+                asignaciones = cursor.fetchall()
+
+                for fila in asignaciones:
+                    asignacion_id = fila[0]
+                    cursor.execute(
+                        """SELECT eu.id_usuario, eu.nombre, eu.correo
+                           FROM matricula AS ma
+                           INNER JOIN usuario AS eu ON eu.id_usuario = ma.id_estudiante
+                           WHERE ma.id_asignacion = %s
+                           ORDER BY eu.nombre""",
+                        [asignacion_id],
+                    )
+                    estudiantes = [
+                        {"id": estudiante[0], "nombre": estudiante[1], "correo": estudiante[2]}
+                        for estudiante in cursor.fetchall()
+                    ]
+                    clases.append({
+                        "id": asignacion_id,
+                        "materia": fila[1],
+                        "curso": fila[2],
+                        "dia": fila[3],
+                        "hora_inicio": fila[4],
+                        "hora_fin": fila[5],
+                        "salon": fila[6],
+                        "periodo": fila[7],
+                        "anio": fila[8],
+                        "estudiantes": estudiantes,
+                        "total_estudiantes": len(estudiantes),
+                    })
+
+    total_estudiantes = sum(clase["total_estudiantes"] for clase in clases)
+    return render(request, "dashboards/docente/clases.html", {
+        "clases": clases,
+        "total_clases": len(clases),
+        "total_estudiantes": total_estudiantes,
+        "sin_vinculo": bool(correo) and not clases,
+    })
 
 
 def panel_module(request, role, module):

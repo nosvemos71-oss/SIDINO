@@ -1,0 +1,45 @@
+{% extends 'dashboards/docente/_base.html' %}
+{% block title %}Notas | SIDINO{% endblock %}{% block breadcrumb %}Docente / Notas{% endblock %}{% block page_title %}Gestión de notas{% endblock %}
+{% block teacher_content %}
+<section class="teacher-panel"><h2>Registrar nota</h2><p class="teacher-muted">Selecciona una de tus clases y un estudiante matriculado en ella. Escala de calificación: 0 a 10.</p>
+<form method="post" class="teacher-form">{% csrf_token %}<input type="hidden" name="accion" value="crear">
+<label>Clase<select name="id_asignacion" id="nota-clase" required><option value="">Selecciona una clase</option>{% for clase in clases %}<option value="{{ clase.id_asignacion }}">{{ clase.materia }} · {{ clase.curso }} · {{ clase.periodo }}</option>{% endfor %}</select></label>
+<label>Estudiante matriculado<select name="id_matricula" id="nota-estudiante" required><option value="">Selecciona una clase primero</option>{% for clase in clases %}{% for estudiante in clase.estudiantes %}<option value="{{ estudiante.id_matricula }}" data-asignacion="{{ clase.id_asignacion }}">{{ estudiante.nombre }} — {{ clase.curso }}</option>{% endfor %}{% endfor %}</select></label>
+<label>Tipo de nota<input name="tipo" maxlength="60" placeholder="Ej. Taller, evaluación" required></label><label>Valor<input name="valor" type="number" min="0" max="10" step="0.01" required></label><label>Porcentaje<input name="porcentaje" type="number" min="0" max="100" step="0.01" required></label><label>Fecha<input name="fecha" type="date" required></label><button class="teacher-button" type="submit">Guardar nota</button></form></section>
+<section class="teacher-panel">
+<h2>Importar notas desde CSV</h2>
+<div class="teacher-csv-actions"><a class="teacher-button secondary" href="{% url 'docente_plantilla_notas_csv' %}"><i class="fa-solid fa-download"></i> Descargar plantilla CSV</a><span class="teacher-muted">Completa la plantilla con el nombre del estudiante y los datos de la nota.</span></div>
+<form method="post" enctype="multipart/form-data" class="teacher-form">{% csrf_token %}<input type="hidden" name="accion" value="importar_csv">
+<label>1. Selecciona la clase<select name="id_asignacion" required><option value="">Selecciona una clase</option>{% for clase in clases %}<option value="{{ clase.id_asignacion }}">{{ clase.materia }} · {{ clase.curso }} · {{ clase.periodo }}</option>{% endfor %}</select></label>
+<label>2. Selecciona el archivo CSV completado<input type="file" name="archivo_csv" accept=".csv,text/csv" required></label>
+<button class="teacher-button" type="submit"><i class="fa-solid fa-file-import"></i> Importar notas</button></form>
+<p class="teacher-muted">Usa el nombre completo tal como aparece en SIDINO. Nota: de 0 a 10 · Porcentaje: de 0 a 100 · Fecha: AAAA-MM-DD.</p>
+</section>
+{% if informe_importacion %}<section class="teacher-panel"><h2>Informe de importación</h2><div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Fila</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>{% for item in informe_importacion %}<tr><td>{{ item.fila }}</td><td>{{ item.estado }}</td><td>{{ item.detalle }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+<style>.teacher-notes-class{margin-top:16px;background:var(--surface-secondary,rgba(148,163,184,.06))}.teacher-notes-class h3{margin-bottom:5px}</style>
+<section class="teacher-panel">
+<div class="teacher-toolbar"><h2>Notas registradas por clase</h2><span class="teacher-muted">{{ total_notas }} registro(s) en {{ clases|length }} clase(s)</span></div>
+<p class="teacher-muted">Cada clase tiene su propia sección para consultar y administrar sus calificaciones.</p>
+{% for clase in clases %}
+<section class="teacher-panel teacher-notes-class">
+    <div class="teacher-toolbar">
+        <div>
+            <h3>{{ clase.materia }} · {{ clase.curso }}</h3>
+            <span class="teacher-muted">{{ clase.periodo }} · {{ clase.salon }} · {{ clase.total_notas }} nota(s)</span>
+        </div>
+    </div>
+    <div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Estudiante</th><th>Tipo</th><th>Nota</th><th>Porcentaje</th><th>Fecha</th><th>Acciones</th></tr></thead><tbody>
+    {% for nota in clase.notas %}
+    <tr>
+        <td>{{ nota.estudiante }}</td><td>{{ nota.tipo }}</td><td>{{ nota.valor }}</td><td>{{ nota.porcentaje }}%</td><td>{{ nota.fecha|date:'d/m/Y' }}</td>
+        <td><details><summary>Editar</summary><form method="post" class="teacher-inline">{% csrf_token %}<input type="hidden" name="accion" value="editar"><input type="hidden" name="id_nota" value="{{ nota.id_nota }}"><input type="hidden" name="id_asignacion" value="{{ nota.id_asignacion }}"><label>Estudiante<select name="id_matricula" required>{% for estudiante in clase.estudiantes %}<option value="{{ estudiante.id_matricula }}" {% if estudiante.id_matricula == nota.id_matricula %}selected{% endif %}>{{ estudiante.nombre }}</option>{% endfor %}</select></label><label>Tipo<input name="tipo" maxlength="60" value="{{ nota.tipo }}" required></label><label>Valor<input name="valor" type="number" min="0" max="10" step="0.01" value="{{ nota.valor }}" required></label><label>Porcentaje<input name="porcentaje" type="number" min="0" max="100" step="0.01" value="{{ nota.porcentaje }}" required></label><label>Fecha<input name="fecha" type="date" value="{{ nota.fecha|date:'Y-m-d' }}" required></label><button class="teacher-button" type="submit">Guardar cambios</button></form></details><form method="post" onsubmit="return confirm('¿Eliminar esta nota?')">{% csrf_token %}<input type="hidden" name="accion" value="eliminar"><input type="hidden" name="id_nota" value="{{ nota.id_nota }}"><input type="hidden" name="id_asignacion" value="{{ nota.id_asignacion }}"><button class="teacher-button danger" type="submit">Eliminar</button></form></td>
+    </tr>
+    {% empty %}<tr><td colspan="6">Todavía no hay notas registradas en esta clase.</td></tr>{% endfor %}
+    </tbody></table></div>
+</section>
+{% empty %}<p class="teacher-muted">No tienes clases asignadas actualmente.</p>{% endfor %}
+</section>
+<script>
+(function(){const clase=document.getElementById('nota-clase'), alumno=document.getElementById('nota-estudiante');if(!clase||!alumno)return;const opciones=[...alumno.options].slice(1);function filtrar(){const id=clase.value;alumno.innerHTML='<option value="">Selecciona un estudiante</option>';opciones.filter(o=>o.dataset.asignacion===id).forEach(o=>alumno.add(o.cloneNode(true)));}clase.addEventListener('change',filtrar);filtrar();})();
+</script>
+{% endblock %}

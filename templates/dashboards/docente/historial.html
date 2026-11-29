@@ -1,0 +1,5 @@
+{% extends 'dashboards/docente/_base.html' %}
+{% block title %}Historial | SIDINO{% endblock %}{% block breadcrumb %}Docente / Historial{% endblock %}{% block page_title %}Mi historial de actividad{% endblock %}
+{% block teacher_content %}
+<section class="teacher-panel"><div class="teacher-toolbar"><h2>Acciones realizadas por mi cuenta</h2><span class="teacher-muted">{{ historial|length }} registro(s)</span></div><p class="teacher-muted">Este historial es de solo lectura y muestra únicamente las acciones asociadas a tu usuario institucional.</p><div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Fecha y hora</th><th>Acción</th><th>Tabla afectada</th></tr></thead><tbody>{% for item in historial %}<tr><td>{{ item.fecha|date:'d/m/Y H:i:s' }}</td><td>{{ item.accion }}</td><td>{{ item.tabla_afectada }}</td></tr>{% empty %}<tr><td colspan="3">No hay acciones registradas para tu cuenta.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

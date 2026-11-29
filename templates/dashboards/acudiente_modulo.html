@@ -1,0 +1,36 @@
+{% extends 'layouts/dashboard_base.html' %}
+{% load static %}
+{% block title %}{{ seccion|title }} | SIDINO{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/dashboards/acudiente.css' %}">{% endblock %}
+{% block avatar %}AC{% endblock %}{% block user_name %}{{ acudiente_nombre }}{% endblock %}{% block user_role %}Acudiente{% endblock %}
+{% block topbar_avatar %}AC{% endblock %}{% block topbar_name %}{{ acudiente_nombre }}{% endblock %}{% block topbar_role %}Acudiente{% endblock %}
+{% block breadcrumb %}Portal del Acudiente / {{ seccion|title }}{% endblock %}
+{% block page_title %}{% if seccion == 'notas' %}Notas de mi hijo{% elif seccion == 'observaciones' %}Observaciones{% elif seccion == 'citaciones' %}Citaciones{% else %}Boletines{% endif %}{% endblock %}
+{% block navigation %}
+<a href="/dashboard/acudiente/?estudiante_id={{ estudiante.id_estudiante }}" class="nav-link"><i class="fa-solid fa-house"></i><span>Inicio</span></a>
+<a href="/dashboard/acudiente/notas/?estudiante_id={{ estudiante.id_estudiante }}" class="nav-link {% if seccion == 'notas' %}active{% endif %}"><i class="fa-solid fa-clipboard-list"></i><span>Notas de mi hijo</span></a>
+<a href="/dashboard/acudiente/observaciones/?estudiante_id={{ estudiante.id_estudiante }}" class="nav-link {% if seccion == 'observaciones' %}active{% endif %}"><i class="fa-solid fa-comment-dots"></i><span>Observaciones</span></a>
+<a href="/dashboard/acudiente/citaciones/?estudiante_id={{ estudiante.id_estudiante }}" class="nav-link {% if seccion == 'citaciones' %}active{% endif %}"><i class="fa-solid fa-calendar-check"></i><span>Citaciones</span></a>
+<a href="/dashboard/acudiente/boletines/?estudiante_id={{ estudiante.id_estudiante }}" class="nav-link {% if seccion == 'boletines' %}active{% endif %}"><i class="fa-solid fa-file-lines"></i><span>Boletines</span></a>
+{% endblock %}
+{% block sidebar_footer %}<a href="/dashboard/configuracion/" class="nav-link"><i class="fa-solid fa-gear"></i><span>Configuración</span></a><form action="{% url 'logout' %}" method="post" class="logout-form">{% csrf_token %}<button type="submit" class="nav-link logout-link"><i class="fas fa-sign-out-alt"></i><span>Cerrar sesión</span></button></form>{% endblock %}
+{% block content %}
+<div class="guardian-dashboard guardian-live-dashboard">
+    {% if not acudiente_vinculado %}<div class="guardian-empty-state"><h3>Cuenta de acudiente no vinculada</h3><p>No se encontró un registro institucional para esta cuenta.</p></div>
+    {% elif sin_asociaciones %}<div class="guardian-empty-state"><h3>No tienes estudiantes asociados</h3><p>No existen relaciones registradas para esta cuenta. No se modificó ninguna asociación.</p></div>
+    {% else %}
+    <section class="guardian-student-selector"><label for="guardian-student-select">Estudiante que deseas consultar</label><form method="get"><select id="guardian-student-select" name="estudiante_id" onchange="this.form.submit()">{% for item in estudiantes %}<option value="{{ item.id_estudiante }}" {% if estudiante.id_estudiante == item.id_estudiante %}selected{% endif %}>{{ item.nombre }}</option>{% endfor %}</select><noscript><button type="submit">Consultar</button></noscript></form></section>
+    <section class="guardian-student-card-live"><div><span>ESTUDIANTE SELECCIONADO</span><h2>{{ estudiante.nombre }}</h2></div></section>
+
+    {% if seccion == 'notas' %}
+    <section class="guardian-panel"><div class="guardian-section-header"><div><h2>Calificaciones registradas</h2><p>Información consultada desde las notas académicas guardadas.</p></div></div><div class="guardian-table-wrap"><table class="guardian-table"><thead><tr><th>Materia</th><th>Curso</th><th>Actividad</th><th>Nota</th><th>Porcentaje</th><th>Periodo</th><th>Fecha</th></tr></thead><tbody>{% for nota in notas %}<tr><td>{{ nota.materia }}</td><td>{{ nota.curso }}</td><td>{{ nota.tipo }}</td><td>{{ nota.valor }}</td><td>{{ nota.porcentaje }}%</td><td>{{ nota.periodo }} {{ nota.anio }}</td><td>{{ nota.fecha }}</td></tr>{% empty %}<tr><td colspan="7">No hay notas registradas para este estudiante.</td></tr>{% endfor %}</tbody></table></div></section>
+    {% elif seccion == 'observaciones' %}
+    <section class="guardian-panel"><div class="guardian-section-header"><div><h2>Observaciones registradas</h2><p>Seguimiento realizado por los docentes.</p></div></div><div class="guardian-table-wrap"><table class="guardian-table"><thead><tr><th>Fecha</th><th>Materia</th><th>Curso</th><th>Docente</th><th>Descripción</th></tr></thead><tbody>{% for item in observaciones %}<tr><td>{{ item.fecha }}</td><td>{{ item.materia }}</td><td>{{ item.curso }}</td><td>{{ item.docente|default:'No disponible' }}</td><td>{{ item.descripcion }}</td></tr>{% empty %}<tr><td colspan="5">No hay observaciones registradas.</td></tr>{% endfor %}</tbody></table></div></section>
+    {% elif seccion == 'citaciones' %}
+    <section class="guardian-panel"><div class="guardian-section-header"><div><h2>Historial de citaciones</h2><p>Consulta todas las citaciones registradas para el estudiante.</p></div></div><div class="guardian-table-wrap"><table class="guardian-table"><thead><tr><th>Fecha</th><th>Materia</th><th>Curso</th><th>Docente</th><th>Motivo</th></tr></thead><tbody>{% for item in citaciones %}<tr><td>{{ item.fecha }}</td><td>{{ item.materia }}</td><td>{{ item.curso }}</td><td>{{ item.docente|default:'No disponible' }}</td><td>{{ item.motivo }}</td></tr>{% empty %}<tr><td colspan="5">No hay citaciones registradas.</td></tr>{% endfor %}</tbody></table></div></section>
+    {% else %}
+    <section class="guardian-panel"><div class="guardian-section-header"><div><h2>Boletines académicos</h2><p>Descarga los boletines generados a partir de los registros académicos guardados.</p></div></div><div class="guardian-table-wrap"><table class="guardian-table"><thead><tr><th>Periodo</th><th>Año</th><th>Fecha</th><th>Notas relacionadas</th><th>Archivo</th></tr></thead><tbody>{% for item in boletines %}<tr><td>{{ item.periodo }}</td><td>{{ item.anio }}</td><td>{{ item.fecha }}</td><td>{{ item.total_notas }}</td><td><a class="guardian-download-link" href="{% url 'acudiente_descargar_boletin' item.id_boletin %}"><i class="fas fa-file-pdf"></i> Descargar PDF</a></td></tr>{% empty %}<tr><td colspan="5">No hay boletines registrados para este estudiante.</td></tr>{% endfor %}</tbody></table></div></section>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

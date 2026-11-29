@@ -1,6 +1,8 @@
 
 from django.urls import path
 from . import views
+from . import docente_views
+from . import acudiente_views
 
 urlpatterns = [
     # Dashboard principal
@@ -150,20 +152,17 @@ path(
 # ======================================
 # DOCENTE
 # ======================================
-path("dashboard/docente/clases/", views.panel_module,
-     {"role": "docente", "module": "clases"}, name="docente_clases"),
+path("dashboard/docente/clases/", views.docente_clases, name="docente_clases"),
 
-path("dashboard/docente/notas/", views.panel_module,
-     {"role": "docente", "module": "notas"}, name="docente_notas"),
+path("dashboard/docente/notas/", docente_views.docente_notas, name="docente_notas"),
+path("dashboard/docente/notas/plantilla-csv/", docente_views.docente_plantilla_notas_csv, name="docente_plantilla_notas_csv"),
+path("dashboard/docente/citaciones/", docente_views.docente_citaciones, name="docente_citaciones"),
 
-path("dashboard/docente/observaciones/", views.panel_module,
-     {"role": "docente", "module": "observaciones"}, name="docente_observaciones"),
+path("dashboard/docente/observaciones/", docente_views.docente_observaciones, name="docente_observaciones"),
 
-path("dashboard/docente/contenido/", views.panel_module,
-     {"role": "docente", "module": "contenido"}, name="docente_contenido"),
+path("dashboard/docente/contenido/", docente_views.docente_contenido, name="docente_contenido"),
 
-path("dashboard/docente/historial/", views.panel_module,
-     {"role": "docente", "module": "historial"}, name="docente_historial"),
+path("dashboard/docente/historial/", docente_views.docente_historial, name="docente_historial"),
 
 
 # ======================================
@@ -188,17 +187,15 @@ path("dashboard/estudiante/historial/", views.panel_module,
 # ======================================
 # ACUDIENTE
 # ======================================
-path("dashboard/acudiente/notas/", views.panel_module,
-     {"role": "acudiente", "module": "notas"}, name="acudiente_notas"),
+path("dashboard/acudiente/notas/", acudiente_views.acudiente_notas, name="acudiente_notas"),
 
-path("dashboard/acudiente/observaciones/", views.panel_module,
-     {"role": "acudiente", "module": "observaciones"}, name="acudiente_observaciones"),
+path("dashboard/acudiente/observaciones/", acudiente_views.acudiente_observaciones, name="acudiente_observaciones"),
 
-path("dashboard/acudiente/citaciones/", views.panel_module,
-     {"role": "acudiente", "module": "citaciones"}, name="acudiente_citaciones"),
+path("dashboard/acudiente/citaciones/", acudiente_views.acudiente_citaciones, name="acudiente_citaciones"),
 
-path("dashboard/acudiente/boletines/", views.panel_module,
-     {"role": "acudiente", "module": "boletines"}, name="acudiente_boletines"),
+path("dashboard/acudiente/boletines/", acudiente_views.acudiente_boletines, name="acudiente_boletines"),
+
+path("dashboard/acudiente/boletines/<int:boletin_id>/descargar/", acudiente_views.acudiente_descargar_boletin, name="acudiente_descargar_boletin"),
 
 path(
     "dashboard/configuracion/",
