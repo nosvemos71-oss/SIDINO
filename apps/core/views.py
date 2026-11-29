@@ -1,6 +1,13 @@
+import csv
+
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
+from django.db.models import Avg, Count, Q
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import redirect, render
+
+from apps.academics.forms import AcademicReportFilterForm
+from apps.academics.models import Calificacion, Observacion
 
 from .roles import (
     ROLE_GROUP_NAMES,
@@ -13,10 +20,19 @@ from .roles import (
 def dashboard(request):
     role = get_active_role(request.user)
     if role is None:
+        if request.user.is_superuser:
+            return redirect("dashboard_admin")
         if request.user.is_staff:
             return redirect("admin:index")
         raise PermissionDenied
     return redirect(f"dashboard_{role}")
+
+
+@staff_member_required
+def dashboard_admin(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    return render(request, "dashboards/admin.html")
 
 
 @role_required("rector")
@@ -419,6 +435,7 @@ PANEL_MODULES = {
             ("Observaciones", "/dashboard/coordinador/observaciones/", "fa-comment-dots"),
             ("Citaciones", "/dashboard/coordinador/citaciones/", "fa-calendar-check"),
             ("Docentes", "/dashboard/coordinador/docentes/", "fa-chalkboard-user"),
+            ("Asignaciones", "/dashboard/coordinador/asignaciones/", "fa-link"),
             ("Reportes", "/dashboard/coordinador/reportes/", "fa-chart-pie"),
             ("Historial", "/dashboard/coordinador/historial/", "fa-clock-rotate-left"),
         ],
@@ -458,14 +475,13 @@ PANEL_MODULES = {
             },
             "reportes": {
                 "title": "Reportes académicos",
-                "description": "Consulta los reportes generales de coordinación.",
-                "stats": [("Reportes", "15"), ("Académicos", "9"), ("Convivencia", "6")],
-                "columns": ["Reporte", "Categoría", "Fecha", "Responsable", "Estado"],
-                "rows": [
-                    ["Rendimiento por curso", "Académico", "22/11/2026", "Coordinador", "Disponible"],
-                    ["Seguimiento docente", "Docentes", "23/11/2026", "Coordinador", "Disponible"],
-                    ["Convivencia escolar", "Convivencia", "24/11/2026", "Coordinador", "Disponible"],
-                ],
+                "description": (
+                    "Consulta calificaciones registradas y pendientes por "
+                    "grupo, asignatura y periodo."
+                ),
+                "stats": [],
+                "columns": [],
+                "rows": [],
             },
             "historial": {
                 "title": "Historial de coordinación",
@@ -483,6 +499,175 @@ PANEL_MODULES = {
 }
 
 
+def _safe_csv_cell(value):
+    value = str(value or "")
+    if value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return f"'{value}"
+    return value
+
+
+def coordinator_academic_report(request, panel):
+    report_filter = AcademicReportFilterForm(request.GET)
+    filters_valid = report_filter.is_valid()
+    records = Calificacion.objects.select_related(
+        "estudiante",
+        "grupo",
+        "asignatura",
+    )
+    selected_filters = report_filter.cleaned_data if filters_valid else {}
+
+    if filters_valid:
+        if selected_filters["grupo"]:
+            records = records.filter(grupo=selected_filters["grupo"])
+        if selected_filters["asignatura"]:
+            records = records.filter(asignatura=selected_filters["asignatura"])
+        if selected_filters["periodo"]:
+            records = records.filter(periodo=selected_filters["periodo"])
+    else:
+        records = records.none()
+
+    summary = records.aggregate(
+        total=Count("pk"),
+        registradas=Count("nota"),
+        pendientes=Count("pk", filter=Q(nota__isnull=True)),
+        promedio=Avg("nota"),
+    )
+
+    if request.GET.get("export") == "csv":
+        if not filters_valid:
+            return HttpResponseBadRequest("Los filtros del reporte no son válidos.")
+
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = (
+            'attachment; filename="resumen-academico.csv"'
+        )
+        response.write("\ufeff")
+        writer = csv.writer(response)
+        writer.writerow(["Resumen académico esencial"])
+        writer.writerow([
+            "Grupo",
+            _safe_csv_cell(
+                selected_filters["grupo"].etiqueta
+                if selected_filters["grupo"]
+                else "Todos",
+            ),
+        ])
+        writer.writerow([
+            "Asignatura",
+            _safe_csv_cell(
+                selected_filters["asignatura"].nombre
+                if selected_filters["asignatura"]
+                else "Todas",
+            ),
+        ])
+        writer.writerow([
+            "Periodo",
+            _safe_csv_cell(
+                selected_filters["periodo"]
+                if selected_filters["periodo"]
+                else "Todos",
+            ),
+        ])
+        writer.writerow(["Registros totales", summary["total"]])
+        writer.writerow(["Calificaciones registradas", summary["registradas"]])
+        writer.writerow(["Pendientes", summary["pendientes"]])
+        writer.writerow([
+            "Promedio",
+            (
+                format(summary["promedio"], ".2f")
+                if summary["promedio"] is not None
+                else "Sin datos"
+            ),
+        ])
+        writer.writerow([])
+        writer.writerow([
+            "Estudiante",
+            "Grupo",
+            "Asignatura",
+            "Evaluación",
+            "Periodo",
+            "Calificación",
+            "Estado",
+        ])
+        for record in records.order_by(
+            "grupo__grado",
+            "grupo__nombre",
+            "asignatura__nombre",
+            "actividad",
+            "estudiante__last_name",
+            "estudiante__first_name",
+            "estudiante__username",
+        ):
+            writer.writerow([
+                _safe_csv_cell(
+                    record.estudiante.get_full_name()
+                    or record.estudiante.get_username()
+                ),
+                _safe_csv_cell(record.grupo.etiqueta),
+                _safe_csv_cell(record.asignatura.nombre),
+                _safe_csv_cell(record.actividad),
+                _safe_csv_cell(record.get_periodo_display()),
+                format(record.nota, ".2f") if record.nota is not None else "",
+                "Registrada" if record.nota is not None else "Pendiente",
+            ])
+        return response
+
+    data = dict(panel["modules"]["reportes"])
+    data["stats"] = [
+        ("Registros totales", str(summary["total"])),
+        ("Calificaciones registradas", str(summary["registradas"])),
+        ("Pendientes", str(summary["pendientes"])),
+        (
+            "Promedio",
+            (
+                format(summary["promedio"], ".2f")
+                if summary["promedio"] is not None
+                else "Sin datos"
+            ),
+        ),
+    ]
+    data["columns"] = [
+        "Estudiante",
+        "Grupo",
+        "Asignatura",
+        "Evaluación",
+        "Periodo",
+        "Calificación",
+        "Estado",
+    ]
+    data["rows"] = [
+        [
+            record.estudiante.get_full_name()
+            or record.estudiante.get_username(),
+            record.grupo.etiqueta,
+            record.asignatura.nombre,
+            record.actividad,
+            record.get_periodo_display(),
+            format(record.nota, ".2f") if record.nota is not None else "—",
+            "Registrada" if record.nota is not None else "Pendiente",
+        ]
+        for record in records.order_by(
+            "grupo__grado",
+            "grupo__nombre",
+            "asignatura__nombre",
+            "actividad",
+            "estudiante__last_name",
+            "estudiante__first_name",
+            "estudiante__username",
+        )
+    ]
+
+    return render(request, "dashboards/modules/shared/module.html", {
+        "role": panel["role"],
+        "role_description": panel["role_description"],
+        "navigation": panel["navigation"],
+        "module": data,
+        "module_key": "reportes",
+        "active_url": request.path,
+        "report_filter": report_filter,
+    })
+
+
 def panel_module(request, role, module):
     panel = PANEL_MODULES.get(role)
 
@@ -497,7 +682,44 @@ def panel_module(request, role, module):
         from django.http import Http404
         raise Http404("Módulo no encontrado")
 
-    data = panel["modules"][module]
+    if role == "coordinador" and module == "reportes":
+        return coordinator_academic_report(request, panel)
+
+    data = dict(panel["modules"][module])
+    if role == "docente" and module == "observaciones":
+        observaciones = Observacion.objects.filter(
+            docente=request.user,
+        ).select_related("estudiante", "grupo")
+        data["rows"] = [
+            [
+                observacion.estudiante.get_full_name()
+                or observacion.estudiante.get_username(),
+                observacion.grupo.etiqueta,
+                observacion.get_tipo_display(),
+                observacion.descripcion,
+                observacion.get_estado_display(),
+            ]
+            for observacion in observaciones
+        ]
+        data["stats"] = [
+            ("Observaciones", str(observaciones.count())),
+            (
+                "Pendientes",
+                str(
+                    observaciones.filter(
+                        estado=Observacion.ESTADO_PENDIENTE,
+                    ).count()
+                ),
+            ),
+            (
+                "Atendidas",
+                str(
+                    observaciones.filter(
+                        estado=Observacion.ESTADO_ATENDIDA,
+                    ).count()
+                ),
+            ),
+        ]
 
     return render(request, "dashboards/modules/shared/module.html", {
         "role": panel["role"],
@@ -523,6 +745,7 @@ PANEL_MODULES.update({
         "navigation": [
             ("Inicio", "/dashboard/docente/", "fa-house"),
             ("Mis clases", "/dashboard/docente/clases/", "fa-chalkboard"),
+            ("Mis asignaciones", "/dashboard/docente/asignaciones/", "fa-link"),
             ("Notas", "/dashboard/docente/notas/", "fa-clipboard-list"),
             ("Observaciones", "/dashboard/docente/observaciones/", "fa-comment-dots"),
             ("Contenido", "/dashboard/docente/contenido/", "fa-book-open"),
@@ -546,18 +769,10 @@ PANEL_MODULES.update({
             },
             "notas": {
                 "title": "Gestión de notas",
-                "description": "Consulta las calificaciones registradas por asignatura y curso.",
-                "stats": [
-                    ("Notas registradas", "180"),
-                    ("Estudiantes", "120"),
-                    ("Periodos", "4"),
-                ],
-                "columns": ["Estudiante", "Curso", "Asignatura", "Calificación", "Periodo"],
-                "rows": [
-                    ["Laura Gómez", "10-A", "Matemáticas", "4.5", "Primero"],
-                    ["Andrés Pérez", "10-A", "Matemáticas", "3.8", "Primero"],
-                    ["Sofía Rodríguez", "10-B", "Matemáticas", "4.2", "Primero"],
-                ],
+                "description": "Registra y consulta calificaciones por asignatura, grupo y periodo.",
+                "stats": [],
+                "columns": [],
+                "rows": [],
             },
             "observaciones": {
                 "title": "Observaciones de estudiantes",
@@ -576,18 +791,10 @@ PANEL_MODULES.update({
             },
             "contenido": {
                 "title": "Contenido académico",
-                "description": "Consulta los materiales y recursos de tus asignaturas.",
-                "stats": [
-                    ("Recursos", "18"),
-                    ("Asignaturas", "3"),
-                    ("Publicados", "15"),
-                ],
-                "columns": ["Contenido", "Asignatura", "Tipo", "Fecha", "Estado"],
-                "rows": [
-                    ["Introducción al álgebra", "Matemáticas", "Documento", "20/11/2026", "Publicado"],
-                    ["Ejercicios de ecuaciones", "Matemáticas", "Actividad", "22/11/2026", "Publicado"],
-                    ["Guía de funciones", "Álgebra", "PDF", "24/11/2026", "Borrador"],
-                ],
+                "description": "Publica actividades en PDF para tus grupos asignados.",
+                "stats": [],
+                "columns": [],
+                "rows": [],
             },
             "historial": {
                 "title": "Historial docente",
@@ -616,6 +823,7 @@ PANEL_MODULES.update({
         "navigation": [
             ("Inicio", "/dashboard/estudiante/", "fa-house"),
             ("Mis notas", "/dashboard/estudiante/notas/", "fa-clipboard-list"),
+            ("Contenido", "/dashboard/estudiante/contenido/", "fa-book-open"),
             ("Horarios", "/dashboard/estudiante/horarios/", "fa-calendar-days"),
             ("Boletines", "/dashboard/estudiante/boletines/", "fa-file-lines"),
             ("Observaciones", "/dashboard/estudiante/observaciones/", "fa-comment-dots"),
@@ -625,17 +833,16 @@ PANEL_MODULES.update({
             "notas": {
                 "title": "Mis notas",
                 "description": "Consulta tus calificaciones por asignatura y periodo.",
-                "stats": [
-                    ("Promedio general", "4.2"),
-                    ("Asignaturas", "8"),
-                    ("Periodo actual", "Segundo"),
-                ],
-                "columns": ["Asignatura", "Docente", "Nota", "Periodo", "Estado"],
-                "rows": [
-                    ["Matemáticas", "Carlos Ruiz", "4.5", "Primero", "Aprobada"],
-                    ["Ciencias", "Ana Torres", "3.8", "Primero", "Aprobada"],
-                    ["Lenguaje", "Luis Díaz", "4.2", "Primero", "Aprobada"],
-                ],
+                "stats": [],
+                "columns": [],
+                "rows": [],
+            },
+            "contenido": {
+                "title": "Actividades",
+                "description": "Consulta las actividades y archivos PDF publicados para tus grupos.",
+                "stats": [],
+                "columns": [],
+                "rows": [],
             },
             "horarios": {
                 "title": "Mi horario académico",
@@ -708,6 +915,7 @@ PANEL_MODULES.update({
         "navigation": [
             ("Inicio", "/dashboard/acudiente/", "fa-house"),
             ("Notas de mi hijo", "/dashboard/acudiente/notas/", "fa-clipboard-list"),
+            ("Contenido", "/dashboard/acudiente/contenido/", "fa-book-open"),
             ("Observaciones", "/dashboard/acudiente/observaciones/", "fa-comment-dots"),
             ("Citaciones", "/dashboard/acudiente/citaciones/", "fa-calendar-check"),
             ("Boletines", "/dashboard/acudiente/boletines/", "fa-file-lines"),
@@ -716,17 +924,16 @@ PANEL_MODULES.update({
             "notas": {
                 "title": "Notas de mi hijo",
                 "description": "Consulta las calificaciones y el rendimiento académico.",
-                "stats": [
-                    ("Promedio general", "4.2"),
-                    ("Asignaturas", "8"),
-                    ("Periodo actual", "Segundo"),
-                ],
-                "columns": ["Asignatura", "Docente", "Calificación", "Periodo", "Estado"],
-                "rows": [
-                    ["Matemáticas", "Carlos Ruiz", "4.5", "Primero", "Aprobada"],
-                    ["Ciencias", "Ana Torres", "3.8", "Primero", "Aprobada"],
-                    ["Lenguaje", "Luis Díaz", "4.2", "Primero", "Aprobada"],
-                ],
+                "stats": [],
+                "columns": [],
+                "rows": [],
+            },
+            "contenido": {
+                "title": "Actividades",
+                "description": "Consulta las actividades y archivos PDF de tus estudiantes vinculados.",
+                "stats": [],
+                "columns": [],
+                "rows": [],
             },
             "observaciones": {
                 "title": "Observaciones",
