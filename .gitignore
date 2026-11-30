@@ -19,3 +19,6 @@ media/
 # Editores
 .vscode/
 .idea/
+
+__pycache__/
+*.py[cod]
