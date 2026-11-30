@@ -94,6 +94,7 @@ Usa en `.env` los mismos valores de `DB_NAME`, `DB_USER` y `DB_PASSWORD`.
 
 ```powershell
 python manage.py migrate
+python manage.py create_roles
 python manage.py createsuperuser
 python manage.py runserver
 ```
@@ -107,19 +108,3 @@ Para habilitar el registro académico, crea primero las matrículas de estudiant
 Desde **Contenido**, el docente puede publicar actividades con comentarios y un PDF de hasta 10 MB. Los estudiantes matriculados en el grupo y sus acudientes vinculados pueden consultar la actividad y descargar el archivo; el acceso al PDF está protegido por inicio de sesión y permisos.
 
 El coordinador puede filtrar el reporte por grupo, asignatura o periodo (I–IV) y exportarlo a CSV desde su panel. Los totales y promedios se calculan a partir de las evaluaciones registradas.
-
-Administrador demo:
-admin
-IlcGaCn3XtgvC96dVUx-eENlf1kCgX6I
-
-profesor demo:
-carlos 
-carl12345
-
-coordinador demo:
-coordinador
-coord12345
-
-acudiente demo:
-Acu
-acu12345
