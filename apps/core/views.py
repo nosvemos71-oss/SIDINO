@@ -1,27 +1,25 @@
-from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
-from django.db import connection
 from django.contrib import messages
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.db import IntegrityError
 from .forms import (InstitutionalUserForm, SubjectForm, CourseForm, ClassroomForm, AcademicPeriodForm,
                     AcademicAssignmentForm, SchoolScheduleForm, EnrollmentForm,
                     GuardianLinkForm)
 
-from .models import (
-    UserProfile,
-    Subject,
-    Course,
-    Classroom,
-    AcademicPeriod,
-    AcademicAssignment,
-    SchoolSchedule,
-    Enrollment,
-    GuardianLink,
-    ActivityLog,
+from .academic_models import (
+    AcademicActivity as ActivityLog,
+    AcademicClassroom as Classroom,
+    AcademicCourse as Course,
+    AcademicEnrollment as Enrollment,
+    AcademicGuardianLink as GuardianLink,
+    AcademicSchedule as SchoolSchedule,
+    AcademicSubject as Subject,
+    AcademicUser,
+    OriginalAcademicAssignment as AcademicAssignment,
+    OriginalAcademicPeriod as AcademicPeriod,
 )
 
 from .roles import (
@@ -31,11 +29,14 @@ from .roles import (
     role_required,
 )
 
+from .academic_reporting import academic_module
+from .signals import academic_id
+
 def _log_rector_activity(request, action, module, description):
     actor = request.user
 
     ActivityLog.objects.create(
-        actor=actor,
+        actor_id=academic_id(actor, "rector"),
         actor_name=actor.get_full_name().strip() or actor.get_username(),
         action=action,
         module=module,
@@ -52,34 +53,50 @@ def dashboard(request):
     return redirect(f"dashboard_{role}")
 
 
-@role_required("rector")
-def dashboard_rector(request):
-    User = get_user_model()
-
-    context = {
-        "total_estudiantes": User.objects.filter(
-            groups__name=ROLE_GROUP_NAMES["estudiante"]
-        ).distinct().count(),
-
-        "total_docentes": User.objects.filter(
-            groups__name=ROLE_GROUP_NAMES["docente"]
-        ).distinct().count(),
-
+def _rector_indicators():
+    return {
+        "total_estudiantes": Enrollment.valid().values("student_id").distinct().count(),
+        "total_docentes": AcademicUser.objects.filter(role_id=4).count(),
         "total_cursos": Course.objects.count(),
-
         "total_materias": Subject.objects.count(),
     }
 
+
+@role_required("rector")
+def dashboard_rector(request):
+    context = {
+        **_rector_indicators(),
+        "module_key": "inicio",
+        "recent_activity": ActivityLog.objects.select_related("actor")[:5],
+        "total_asignaciones": AcademicAssignment.objects.count(),
+        "total_matriculas": Enrollment.valid().count(),
+        "total_periodos": AcademicPeriod.objects.count(),
+        "periodos_calendario": AcademicPeriod.objects.filter(
+            start_date__isnull=False, end_date__isnull=False,
+        ).exclude(is_active=False),
+    }
     return render(request, "dashboard_preview.html", context)
+
 
 @role_required("administrativo")
 def dashboard_administrativo(request):
-    return render(request, "dashboards/administrativo.html")
+    modules = {key: academic_module("administrativo", key) for key in ("estudiantes", "boletines", "historial")}
+    return render(request, "dashboards/administrativo.html", {
+        "student_count": modules["estudiantes"]["stats"][0][1],
+        "report_count": len(modules["boletines"]["rows"]),
+        "enrollment_count": Enrollment.valid().count(),
+        "admin_activity_count": len(modules["historial"]["rows"]),
+    })
 
 
 @role_required("coordinador")
 def dashboard_coordinador(request):
-    return render(request, "dashboards/coordinador.html")
+    return render(request, "dashboards/coordinador.html", {
+        "observation_count": len(academic_module("coordinador", "observaciones")["rows"]),
+        "meeting_count": len(academic_module("coordinador", "citaciones")["rows"]),
+        "teacher_count": AcademicUser.objects.filter(role_id=4).count(),
+        "assigned_course_count": AcademicAssignment.objects.values("course_id").distinct().count(),
+    })
 
 
 @role_required("docente")
@@ -90,7 +107,19 @@ def dashboard_docente(request):
 
 @role_required("estudiante")
 def dashboard_estudiante(request):
-    return render(request, "dashboards/estudiante.html")
+    from .acudiente_views import _boletines, _notas, _observaciones
+
+    student_id = academic_id(request.user, "estudiante")
+    notes = _notas(student_id)
+    classes = _student_schedule(student_id)
+    return render(request, "dashboards/estudiante.html", {
+        "mean_grade": sum(note["valor"] for note in notes) / len(notes) if notes else None,
+        "recent_grades": notes[:5],
+        "subject_count": len({row.assignment.subject_id for row in classes}),
+        "report_count": len(_boletines(student_id)) if student_id else 0,
+        "scheduled_classes": classes[:3],
+        "recent_observations": _observaciones(student_id, limit=2),
+    })
 
 
 @role_required("acudiente")
@@ -338,6 +367,26 @@ RECTOR_MODULES = {
 }
 
 
+def _active_status(value, active="Activo", inactive="Inactivo"):
+    if value is None:
+        return "Sin estado registrado"
+    return active if value else inactive
+
+
+def _rector_record(model, identifier):
+    if model is GuardianLink:
+        parts = str(identifier).split("-")
+        if len(parts) != 2 or not all(part.isascii() and part.isdigit() for part in parts):
+            raise Http404
+        return get_object_or_404(model, pk=tuple(map(int, parts)), guardian__role_id=6, student__role_id=5)
+    key = str(identifier)
+    if not key.isascii() or not key.isdigit():
+        raise Http404
+    if model is Enrollment:
+        return get_object_or_404(model, pk=int(key), student__role_id=5)
+    return get_object_or_404(model, pk=int(key))
+
+
 @role_required("rector")
 def rector_module(request, module):
     data = RECTOR_MODULES.get(module)
@@ -399,7 +448,7 @@ def rector_module(request, module):
         model, form_class = model_form
         edit_id = request.POST.get("object_id") if request.method == "POST" else request.GET.get("edit")
         if edit_id:
-            instance = get_object_or_404(model, pk=edit_id)
+            instance = _rector_record(model, edit_id)
         form = form_class(request.POST or None, instance=instance)
         if request.method == "POST" and form.is_valid():
             action = "update" if instance else "create"
@@ -423,6 +472,7 @@ def rector_module(request, module):
 
         data["form"] = form
         data["editing"] = bool(instance)
+        data["edit_id"] = edit_id
         data["button"] = "Editar registro" if instance else data.get("button")
 
     # Datos mostrados en los módulos que ya cuentan con modelo.
@@ -455,45 +505,72 @@ def rector_module(request, module):
     elif module == "materias":
         records = Subject.objects.all()
         data["columns"] = ["Materia", "Área", "Horas semanales", "Estado"]
-        data["rows"] = [{"id": x.pk, "values": [x.name, x.area, x.weekly_hours, "Activa" if x.is_active else "Inactiva"]} for x in records]
-        data["stats"] = [{"label": "Materias", "value": records.count(), "icon": "fa-book"}, {"label": "Activas", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
+        data["rows"] = [
+            {"id": x.pk, "values": [x.name, x.area or "—", x.weekly_hours, _active_status(x.is_active, "Activa", "Inactiva")]}
+            for x in records
+        ]
+        data["stats"] = [{"label": "Materias", "value": records.count(), "icon": "fa-book"},
+                         {"label": "Activas", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
     elif module == "cursos":
         records = Course.objects.select_related("director")
-        data["columns"] = ["Grado", "Grupo", "Director", "Jornada", "Año", "Estado"]
-        data["rows"] = [{"id": x.pk, "values": [x.get_grade_display(), x.group, x.director.get_full_name() if x.director else "Sin asignar", x.get_shift_display(), x.school_year, "Activo" if x.is_active else "Inactivo"]} for x in records]
-        data["stats"] = [{"label": "Cursos", "value": records.count(), "icon": "fa-school"}, {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
+        data["columns"] = ["Curso", "Grado", "Grupo", "Director", "Jornada", "Año", "Estado"]
+        data["rows"] = [
+            {"id": x.pk, "values": [x.name, x.grade, x.group, x.director, x.shift, x.school_year, _active_status(x.is_active)]}
+            for x in records
+        ]
+        data["stats"] = [{"label": "Cursos", "value": records.count(), "icon": "fa-school"},
+                         {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
     elif module == "salones":
         records = Classroom.objects.all()
         data["columns"] = ["Salón", "Capacidad", "Ubicación", "Estado"]
-        data["rows"] = [{"id": x.pk, "values": [x.name, x.capacity, x.location or "—", "Activo" if x.is_active else "Inactivo"]} for x in records]
-        data["stats"] = [{"label": "Salones", "value": records.count(), "icon": "fa-door-open"}, {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
+        data["rows"] = [
+            {"id": x.pk, "values": [x.name, x.capacity, x.location, _active_status(x.is_active)]}
+            for x in records
+        ]
+        data["stats"] = [{"label": "Salones", "value": records.count(), "icon": "fa-door-open"},
+                         {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
     elif module == "periodos":
         records = AcademicPeriod.objects.all()
-        data["columns"] = ["Periodo", "Año", "Inicio", "Fin", "Estado"]
-        data["rows"] = [{"id": x.pk, "values": [x.name, x.school_year, x.start_date, x.end_date, "Activo" if x.is_active else "Inactivo"]} for x in records]
-        data["stats"] = [{"label": "Periodos", "value": records.count(), "icon": "fa-calendar"}, {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
+        data["columns"] = ["Periodo", "Nivel", "Tipo", "Año", "Inicio", "Fin", "Estado"]
+        data["rows"] = [
+            {"id": x.pk, "values": [x.name, x.level, x.kind, x.school_year, x.start_date, x.end_date, _active_status(x.is_active)]}
+            for x in records
+        ]
+        data["stats"] = [{"label": "Periodos", "value": records.count(), "icon": "fa-calendar"},
+                         {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
     elif module == "asignaciones":
-        records = AcademicAssignment.objects.select_related("teacher", "subject", "course")
-        data["columns"] = ["Docente", "Materia", "Curso"]
-        data["rows"] = [{"id": x.pk, "values": [x.teacher.get_full_name(), x.subject.name, str(x.course)]} for x in records]
+        records = AcademicAssignment.objects.select_related("teacher", "subject", "course", "period", "classroom", "schedule")
+        data["columns"] = ["Docente", "Materia", "Curso", "Periodo", "Salón", "Horario"]
+        data["rows"] = [
+            {"id": x.pk, "values": [x.teacher, x.subject, x.course, x.period, x.classroom, x.schedule]}
+            for x in records
+        ]
         data["stats"] = [{"label": "Asignaciones", "value": records.count(), "icon": "fa-clipboard-list"}]
     elif module == "horarios":
-        records = SchoolSchedule.objects.select_related("assignment__teacher", "assignment__subject", "assignment__course", "classroom")
-        data["columns"] = ["Curso", "Materia", "Docente", "Día", "Hora", "Salón"]
-        data["rows"] = [{"id": x.pk, "values": [str(x.assignment.course), x.assignment.subject.name, x.assignment.teacher.get_full_name(), x.get_weekday_display(), f"{x.start_time:%H:%M}–{x.end_time:%H:%M}", x.classroom.name]} for x in records]
-        data["stats"] = [{"label": "Clases programadas", "value": records.count(), "icon": "fa-calendar"}]
+        records = SchoolSchedule.objects.all()
+        data["columns"] = ["Día", "Hora de inicio", "Hora de finalización"]
+        data["rows"] = [{"id": x.pk, "values": [x.weekday, x.start_time, x.end_time]} for x in records]
+        data["stats"] = [{"label": "Horarios", "value": records.count(), "icon": "fa-calendar"}]
     elif module == "matriculas":
-        records = Enrollment.objects.select_related("student", "course")
-        data["columns"] = ["Estudiante", "Curso", "Año", "Fecha", "Estado"]
-        data["rows"] = [{"id": x.pk, "values": [x.student.get_full_name(), str(x.course), x.school_year, x.enrolled_at, x.get_status_display()]} for x in records]
-        data["stats"] = [{"label": "Matrículas", "value": records.count(), "icon": "fa-users"}, {"label": "Activas", "value": records.filter(status="activa").count(), "icon": "fa-check-circle"}]
+        records = Enrollment.objects.filter(student__role_id=5).select_related(
+            "student", "assignment__course", "assignment__period", "assignment__subject",
+        )
+        data["columns"] = ["Estudiante", "Curso", "Materia", "Año", "Fecha", "Estado"]
+        data["rows"] = [
+            {"id": x.pk, "values": [x.student, x.assignment.course, x.assignment.subject,
+             x.assignment.period.school_year, x.enrolled_at,
+             {"activa": "Activa", "retirada": "Retirada"}.get(x.status, "Sin estado registrado")]}
+            for x in records
+        ]
+        data["stats"] = [{"label": "Matrículas", "value": records.count(), "icon": "fa-users"},
+                         {"label": "Vigentes", "value": records.exclude(status="retirada").count(), "icon": "fa-check-circle"}]
     elif module == "acudientes":
-        records = GuardianLink.objects.select_related("guardian", "student")
+        records = GuardianLink.objects.filter(guardian__role_id=6, student__role_id=5).select_related("guardian", "student")
         data["columns"] = ["Acudiente", "Estudiante", "Parentesco"]
-        data["rows"] = [{"id": x.pk, "values": [x.guardian.get_full_name(), x.student.get_full_name(), x.relationship]} for x in records]
+        data["rows"] = [{"id": x.url_id, "values": [x.guardian, x.student, x.relationship]} for x in records]
         data["stats"] = [{"label": "Vínculos registrados", "value": records.count(), "icon": "fa-user-group"}]
     elif module == "historial":
-        logs = ActivityLog.objects.all()
+        logs = ActivityLog.objects.select_related("actor")
 
         data["columns"] = ["Fecha", "Usuario", "Actividad"]
 
@@ -501,7 +578,7 @@ def rector_module(request, module):
             {
                 "values": [
                     log.created_at.strftime("%d/%m/%Y %H:%M"),
-                    log.actor_name,
+                    log.display_actor,
                     log.description,
                 ]
             }
@@ -534,11 +611,16 @@ def rector_module(request, module):
         data["button"] = ""
         data.pop("notice", None)
     elif module == "reportes":
-        User = get_user_model()
-        data["stats"] = [{"label": "Estudiantes", "value": User.objects.filter(groups__name="Estudiante").distinct().count(), "icon": "fa-graduation-cap"},
-            {"label": "Docentes", "value": User.objects.filter(groups__name="Docente").distinct().count(), "icon": "fa-chalkboard-user"},
-            {"label": "Cursos", "value": Course.objects.count(), "icon": "fa-school"},
-            {"label": "Materias", "value": Subject.objects.count(), "icon": "fa-book"}]
+        totals = _rector_indicators()
+        data["stats"] = [
+            {"label": label, "value": totals[key], "icon": icon}
+            for key, label, icon in (
+                ("total_estudiantes", "Estudiantes matriculados", "fa-graduation-cap"),
+                ("total_docentes", "Docentes", "fa-chalkboard-user"),
+                ("total_cursos", "Cursos", "fa-school"),
+                ("total_materias", "Materias", "fa-book"),
+            )
+        ]
         data["columns"] = ["Indicador", "Cantidad"]
         data["rows"] = [{"values": [item["label"], item["value"]]} for item in data["stats"]]
         data["button"] = ""
@@ -576,7 +658,7 @@ def rector_registro_eliminar(request, module, pk):
     if model is None:
         raise Http404("Módulo no encontrado")
     if request.method == "POST":
-        record = get_object_or_404(model, pk=pk)
+        record = _rector_record(model, pk)
         if module == "usuarios" and record.pk == request.user.pk:
             messages.error(request, "No puedes eliminar tu propia cuenta.")
         else:
@@ -598,7 +680,7 @@ def rector_registro_eliminar(request, module, pk):
 
                 messages.success(request, "Registro eliminado correctamente.")
 
-            except ProtectedError:
+            except (ProtectedError, IntegrityError):
                 messages.error(request, "No se puede eliminar porque hay registros relacionados.")
     return redirect(f"rector_{module}")
 
@@ -696,36 +778,14 @@ PANEL_MODULES = {
             "estudiantes": {
                 "title": "Gestión de estudiantes",
                 "description": "Consulta y administra la información de los estudiantes.",
-                "stats": [("Estudiantes registrados", "120"), ("Activos", "115"), ("Inactivos", "5")],
-                "columns": ["Código", "Nombre", "Documento", "Curso", "Estado"],
-                "rows": [
-                    ["EST001", "Laura Gómez", "1001001001", "10-A", "Activo"],
-                    ["EST002", "Andrés Pérez", "1001001002", "9-B", "Activo"],
-                    ["EST003", "Sofía Rodríguez", "1001001003", "8-A", "Activo"],
-                    ["EST004", "Daniel Martínez", "1001001004", "11-A", "Inactivo"],
-                ],
             },
             "boletines": {
                 "title": "Gestión de boletines",
                 "description": "Consulta el estado de los boletines académicos.",
-                "stats": [("Boletines generados", "95"), ("Pendientes", "12"), ("Periodos", "4")],
-                "columns": ["Estudiante", "Curso", "Periodo", "Fecha", "Estado"],
-                "rows": [
-                    ["Laura Gómez", "10-A", "Primero", "20/03/2026", "Generado"],
-                    ["Andrés Pérez", "9-B", "Primero", "20/03/2026", "Pendiente"],
-                    ["Sofía Rodríguez", "8-A", "Primero", "21/03/2026", "Generado"],
-                ],
             },
             "historial": {
                 "title": "Historial administrativo",
                 "description": "Consulta los movimientos realizados en el área administrativa.",
-                "stats": [("Movimientos", "28"), ("Usuarios", "8"), ("Hoy", "3")],
-                "columns": ["Actividad", "Usuario", "Fecha", "Descripción"],
-                "rows": [
-                    ["Registro", "Administrativo", "25/11/2026", "Registro de estudiante"],
-                    ["Boletín", "Administrativo", "24/11/2026", "Generación de boletín"],
-                    ["Actualización", "Administrativo", "23/11/2026", "Actualización de datos"],
-                ],
             },
         },
     },
@@ -745,57 +805,22 @@ PANEL_MODULES = {
             "observaciones": {
                 "title": "Observaciones académicas",
                 "description": "Registra y consulta observaciones de estudiantes.",
-                "stats": [("Observaciones", "32"), ("Pendientes", "8"), ("Atendidas", "24")],
-                "columns": ["Estudiante", "Curso", "Docente", "Observación", "Estado"],
-                "rows": [
-                    ["Laura Gómez", "10-A", "Carlos Ruiz", "Seguimiento académico", "Pendiente"],
-                    ["Andrés Pérez", "9-B", "Ana Torres", "Mejora en convivencia", "Atendida"],
-                    ["Sofía Rodríguez", "8-A", "Luis Díaz", "Refuerzo académico", "Pendiente"],
-                ],
             },
             "citaciones": {
                 "title": "Citaciones",
                 "description": "Consulta y organiza las citaciones institucionales.",
-                "stats": [("Citaciones", "18"), ("Programadas", "10"), ("Realizadas", "8")],
-                "columns": ["Estudiante", "Acudiente", "Motivo", "Fecha", "Estado"],
-                "rows": [
-                    ["Laura Gómez", "María Gómez", "Seguimiento académico", "28/11/2026", "Programada"],
-                    ["Andrés Pérez", "Juan Pérez", "Convivencia", "29/11/2026", "Programada"],
-                    ["Sofía Rodríguez", "Diana Rodríguez", "Rendimiento", "20/11/2026", "Realizada"],
-                ],
             },
             "docentes": {
                 "title": "Gestión de docentes",
                 "description": "Consulta la información del equipo docente.",
-                "stats": [("Docentes", "24"), ("Activos", "23"), ("Áreas", "8")],
-                "columns": ["Código", "Nombre", "Área", "Correo", "Estado"],
-                "rows": [
-                    ["DOC001", "Carlos Ruiz", "Matemáticas", "carlos@sidino.edu", "Activo"],
-                    ["DOC002", "Ana Torres", "Ciencias", "ana@sidino.edu", "Activo"],
-                    ["DOC003", "Luis Díaz", "Lenguaje", "luis@sidino.edu", "Activo"],
-                ],
             },
             "reportes": {
                 "title": "Reportes académicos",
                 "description": "Consulta los reportes generales de coordinación.",
-                "stats": [("Reportes", "15"), ("Académicos", "9"), ("Convivencia", "6")],
-                "columns": ["Reporte", "Categoría", "Fecha", "Responsable", "Estado"],
-                "rows": [
-                    ["Rendimiento por curso", "Académico", "22/11/2026", "Coordinador", "Disponible"],
-                    ["Seguimiento docente", "Docentes", "23/11/2026", "Coordinador", "Disponible"],
-                    ["Convivencia escolar", "Convivencia", "24/11/2026", "Coordinador", "Disponible"],
-                ],
             },
             "historial": {
                 "title": "Historial de coordinación",
                 "description": "Consulta las actividades realizadas por coordinación.",
-                "stats": [("Movimientos", "42"), ("Esta semana", "12"), ("Hoy", "4")],
-                "columns": ["Actividad", "Responsable", "Fecha", "Descripción"],
-                "rows": [
-                    ["Observación", "Coordinador", "25/11/2026", "Registro de observación"],
-                    ["Citación", "Coordinador", "24/11/2026", "Programación de citación"],
-                    ["Reporte", "Coordinador", "23/11/2026", "Consulta de reporte"],
-                ],
             },
         },
     },
@@ -805,73 +830,72 @@ PANEL_MODULES = {
 @role_required("docente")
 def docente_clases(request):
     """Consulta únicamente las clases asignadas al docente autenticado y sus matrículas."""
-    correo = (request.user.email or "").strip().lower()
+    from .docente_views import _asignaciones, _estudiantes
+
+    docente_id = academic_id(request.user, "docente")
     clases = []
+    for asignacion in _asignaciones(docente_id):
+        estudiantes = [
+            {"id": row["id_usuario"], "nombre": row["nombre"], "correo": row["correo"]}
+            for row in _estudiantes(asignacion["id_asignacion"])
+        ]
+        clases.append({
+            **asignacion,
+            "id": asignacion["id_asignacion"],
+            "estudiantes": estudiantes,
+            "total_estudiantes": len(estudiantes),
+        })
 
-    if correo:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """SELECT u.id_usuario
-                   FROM usuario AS u
-                   WHERE LOWER(TRIM(u.correo)) = %s
-                   LIMIT 1""",
-                [correo],
-            )
-            docente = cursor.fetchone()
-
-            if docente:
-                docente_id = docente[0]
-                cursor.execute(
-                    """SELECT aa.id_asignacion, m.nombre, c.nombre,
-                              h.dia, h.hora_inicio, h.hora_fin,
-                              s.nombre, p.nombre, p.anio
-                       FROM asignacion_academica AS aa
-                       INNER JOIN materia AS m ON m.id_materia = aa.id_materia
-                       INNER JOIN curso AS c ON c.id_curso = aa.id_curso
-                       INNER JOIN horario AS h ON h.id_horario = aa.id_horario
-                       INNER JOIN salon AS s ON s.id_salon = aa.id_salon
-                       INNER JOIN periodo_academico AS p ON p.id_periodo = aa.id_periodo
-                       WHERE aa.id_docente = %s
-                       ORDER BY c.nombre, m.nombre""",
-                    [docente_id],
-                )
-                asignaciones = cursor.fetchall()
-
-                for fila in asignaciones:
-                    asignacion_id = fila[0]
-                    cursor.execute(
-                        """SELECT eu.id_usuario, eu.nombre, eu.correo
-                           FROM matricula AS ma
-                           INNER JOIN usuario AS eu ON eu.id_usuario = ma.id_estudiante
-                           WHERE ma.id_asignacion = %s
-                           ORDER BY eu.nombre""",
-                        [asignacion_id],
-                    )
-                    estudiantes = [
-                        {"id": estudiante[0], "nombre": estudiante[1], "correo": estudiante[2]}
-                        for estudiante in cursor.fetchall()
-                    ]
-                    clases.append({
-                        "id": asignacion_id,
-                        "materia": fila[1],
-                        "curso": fila[2],
-                        "dia": fila[3],
-                        "hora_inicio": fila[4],
-                        "hora_fin": fila[5],
-                        "salon": fila[6],
-                        "periodo": fila[7],
-                        "anio": fila[8],
-                        "estudiantes": estudiantes,
-                        "total_estudiantes": len(estudiantes),
-                    })
-
-    total_estudiantes = sum(clase["total_estudiantes"] for clase in clases)
     return render(request, "dashboards/docente/clases.html", {
         "clases": clases,
         "total_clases": len(clases),
-        "total_estudiantes": total_estudiantes,
-        "sin_vinculo": bool(correo) and not clases,
+        "total_estudiantes": sum(clase["total_estudiantes"] for clase in clases),
+        "sin_vinculo": docente_id is None,
     })
+
+
+def _student_schedule(student_id):
+    if student_id is None:
+        return Enrollment.objects.none()
+    return Enrollment.valid().filter(student_id=student_id).select_related(
+        "assignment__schedule", "assignment__classroom", "assignment__subject",
+        "assignment__course", "assignment__period",
+    ).order_by("assignment__schedule__weekday", "assignment__schedule__start_time")
+
+
+def _student_module(module, student_id):
+    from .acudiente_views import _boletines, _notas, _observaciones
+
+    if module == "notas":
+        records = _notas(student_id)
+        keys = ("materia", "curso", "periodo", "tipo", "valor", "fecha")
+        columns = ["Materia", "Curso", "Periodo", "Tipo", "Nota", "Fecha"]
+        rows = [[record[key] for key in keys] for record in records]
+        label = "Notas registradas"
+    elif module == "horarios":
+        columns = ["Materia", "Curso", "Periodo", "Horario", "Salón"]
+        rows = [[row.assignment.subject, row.assignment.course, row.assignment.period,
+                 row.assignment.schedule, row.assignment.classroom]
+                for row in _student_schedule(student_id)]
+        label = "Clases programadas"
+    elif module == "boletines":
+        keys = ("periodo", "anio", "fecha")
+        columns = ["Periodo", "Año", "Fecha"]
+        rows = [[record[key] for key in keys]
+                for record in (_boletines(student_id) if student_id else [])]
+        label = "Boletines generados"
+    elif module == "observaciones":
+        keys = ("materia", "docente", "descripcion", "fecha")
+        columns = ["Materia", "Docente", "Descripción", "Fecha"]
+        rows = [[record[key] for key in keys] for record in _observaciones(student_id)]
+        label = "Observaciones"
+    else:
+        columns = ["Actividad", "Materia", "Fecha"]
+        rows = [["Nota", row["materia"], row["fecha"]] for row in _notas(student_id)]
+        rows += [["Observación", row["materia"], row["fecha"]] for row in _observaciones(student_id)]
+        rows.sort(key=lambda row: row[2], reverse=True)
+        label = "Movimientos"
+    return {"columns": columns, "rows": rows, "stats": [(label, len(rows))], "live": True}
 
 
 def panel_module(request, role, module):
@@ -888,7 +912,16 @@ def panel_module(request, role, module):
         from django.http import Http404
         raise Http404("Módulo no encontrado")
 
-    data = panel["modules"][module]
+    data = {**panel["modules"][module], **academic_module(role, module)}
+    if (role, module) == ("coordinador", "reportes"):
+        totals = _rector_indicators()
+        data = {**data, "live": True, "columns": ["Indicador", "Cantidad"], "stats": [],
+                "rows": [[label, totals[key]] for key, label in (
+                    ("total_estudiantes", "Estudiantes matriculados"), ("total_docentes", "Docentes"),
+                    ("total_cursos", "Cursos"), ("total_materias", "Materias"),
+                )]}
+    if role == "estudiante":
+        data.update(_student_module(module, academic_id(request.user, "estudiante")))
 
     return render(request, "dashboards/modules/shared/module.html", {
         "role": panel["role"],
@@ -1016,76 +1049,22 @@ PANEL_MODULES.update({
             "notas": {
                 "title": "Mis notas",
                 "description": "Consulta tus calificaciones por asignatura y periodo.",
-                "stats": [
-                    ("Promedio general", "4.2"),
-                    ("Asignaturas", "8"),
-                    ("Periodo actual", "Segundo"),
-                ],
-                "columns": ["Asignatura", "Docente", "Nota", "Periodo", "Estado"],
-                "rows": [
-                    ["Matemáticas", "Carlos Ruiz", "4.5", "Primero", "Aprobada"],
-                    ["Ciencias", "Ana Torres", "3.8", "Primero", "Aprobada"],
-                    ["Lenguaje", "Luis Díaz", "4.2", "Primero", "Aprobada"],
-                ],
             },
             "horarios": {
                 "title": "Mi horario académico",
                 "description": "Consulta tus clases, horarios y salones asignados.",
-                "stats": [
-                    ("Asignaturas", "8"),
-                    ("Días de clase", "5"),
-                    ("Jornada", "Mañana"),
-                ],
-                "columns": ["Día", "Asignatura", "Hora", "Salón", "Docente"],
-                "rows": [
-                    ["Lunes", "Matemáticas", "7:00 - 8:00 AM", "101", "Carlos Ruiz"],
-                    ["Martes", "Ciencias", "8:00 - 9:00 AM", "102", "Ana Torres"],
-                    ["Miércoles", "Lenguaje", "9:00 - 10:00 AM", "103", "Luis Díaz"],
-                ],
             },
             "boletines": {
                 "title": "Mis boletines",
                 "description": "Consulta el estado de tus boletines académicos.",
-                "stats": [
-                    ("Boletines", "2"),
-                    ("Disponibles", "1"),
-                    ("Pendientes", "1"),
-                ],
-                "columns": ["Periodo", "Fecha", "Promedio", "Estado"],
-                "rows": [
-                    ["Primero", "20/03/2026", "4.2", "Disponible"],
-                    ["Segundo", "Pendiente", "—", "En proceso"],
-                ],
             },
             "observaciones": {
                 "title": "Mis observaciones",
                 "description": "Consulta las observaciones registradas sobre tu proceso académico.",
-                "stats": [
-                    ("Observaciones", "3"),
-                    ("Académicas", "2"),
-                    ("Convivencia", "1"),
-                ],
-                "columns": ["Fecha", "Docente", "Tipo", "Descripción", "Estado"],
-                "rows": [
-                    ["20/11/2026", "Carlos Ruiz", "Académica", "Buen desempeño", "Registrada"],
-                    ["22/11/2026", "Ana Torres", "Académica", "Participación en clase", "Registrada"],
-                    ["24/11/2026", "Luis Díaz", "Convivencia", "Recomendación de mejora", "Registrada"],
-                ],
             },
             "historial": {
                 "title": "Mi historial académico",
                 "description": "Consulta el registro de tus actividades académicas.",
-                "stats": [
-                    ("Registros", "12"),
-                    ("Este mes", "5"),
-                    ("Año lectivo", "2026"),
-                ],
-                "columns": ["Actividad", "Asignatura", "Fecha", "Descripción"],
-                "rows": [
-                    ["Calificación", "Matemáticas", "25/11/2026", "Consulta de nota"],
-                    ["Boletín", "General", "20/11/2026", "Boletín disponible"],
-                    ["Observación", "Ciencias", "18/11/2026", "Nueva observación"],
-                ],
             },
         },
     },

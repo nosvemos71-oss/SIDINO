@@ -5,6 +5,7 @@ venv/
 
 # Variables de entorno (nunca subir)
 .env
+/sidino.sql
 
 # Python
 __pycache__/

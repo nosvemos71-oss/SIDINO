@@ -4,9 +4,20 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 
-from .models import (UserProfile, Subject, Course, Classroom, AcademicPeriod,
-                     AcademicAssignment, SchoolSchedule, Enrollment, GuardianLink)
+from .academic_models import (
+    AcademicClassroom as Classroom,
+    AcademicCourse as Course,
+    AcademicEnrollment as Enrollment,
+    AcademicGuardianLink as GuardianLink,
+    AcademicSchedule as SchoolSchedule,
+    AcademicSubject as Subject,
+    AcademicUser,
+    OriginalAcademicAssignment as AcademicAssignment,
+    OriginalAcademicPeriod as AcademicPeriod,
+)
+from .models import Course as PreviousCourse, GuardianLink as PreviousGuardianLink, SchoolSchedule as PreviousSchedule, UserProfile
 from .roles import ROLE_GROUP_NAMES
 
 User = get_user_model()
@@ -176,6 +187,22 @@ class InstitutionalUserForm(forms.Form):
 
 
 class SubjectForm(forms.ModelForm):
+    area = forms.CharField(max_length=100, label="Área académica")
+    weekly_hours = forms.IntegerField(min_value=1, label="Intensidad horaria semanal")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            for field in ("area", "weekly_hours"):
+                if getattr(self.instance, field) is None:
+                    self.fields[field].required = False
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        records = Subject.objects.filter(name=name).exclude(pk=self.instance.pk)
+        if records.exists():
+            raise ValidationError("Ya existe una materia con este nombre.")
+        return name
 
     class Meta:
         model = Subject
@@ -212,10 +239,15 @@ class SubjectForm(forms.ModelForm):
             }),
         }
 class CourseForm(forms.ModelForm):
+    grade = forms.TypedChoiceField(choices=PreviousCourse.GRADE_CHOICES, coerce=int, label="Grado")
+    group = forms.ChoiceField(choices=PreviousCourse.GROUP_CHOICES, label="Grupo")
+    shift = forms.ChoiceField(choices=PreviousCourse.SHIFT_CHOICES, label="Jornada")
+    school_year = forms.IntegerField(min_value=2020, label="Año lectivo")
 
     class Meta:
         model = Course
         fields = [
+            "name",
             "grade",
             "group",
             "director",
@@ -243,18 +275,25 @@ class CourseForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        User = get_user_model()
+        self.fields["director"].queryset = AcademicUser.objects.filter(role_id=4).order_by("name")
+        if self.instance.pk:
+            for field in ("grade", "group", "shift", "school_year"):
+                if getattr(self.instance, field) is None:
+                    self.fields[field].required = False
 
-        self.fields["director"].queryset = User.objects.filter(
-            groups__name="Docente",
-            is_active=True,
-        ).distinct().order_by("first_name", "last_name")
-
-        self.fields["director"].required = False
+    def clean(self):
+        data = super().clean()
+        if all(data.get(field) for field in ("grade", "group", "school_year")):
+            records = Course.objects.filter(
+                grade=data["grade"], group=data["group"], school_year=data["school_year"],
+            ).exclude(pk=self.instance.pk)
+            if records.exists():
+                raise ValidationError("Ya existe el curso para este grado, grupo y año.")
+        return data
 
 
 class ClassroomForm(forms.ModelForm):
-    capacity = forms.IntegerField(min_value=1, label="Capacidad")
+    capacity = forms.IntegerField(min_value=1, max_value=32767, label="Capacidad")
 
     class Meta:
         model = Classroom
@@ -262,14 +301,30 @@ class ClassroomForm(forms.ModelForm):
 
 
 class AcademicPeriodForm(forms.ModelForm):
+    school_year = forms.IntegerField(min_value=1901, max_value=2155, label="Año lectivo")
+
     class Meta:
         model = AcademicPeriod
-        fields = ["name", "school_year", "start_date", "end_date", "is_active"]
+        fields = ["name", "level", "kind", "school_year", "start_date", "end_date", "is_active"]
+        labels = {"name": "Periodo", "level": "Nivel", "kind": "Tipo", "school_year": "Año lectivo",
+                  "start_date": "Fecha de inicio", "end_date": "Fecha de finalización"}
         widgets = {"start_date": forms.DateInput(attrs={"type": "date"}),
                    "end_date": forms.DateInput(attrs={"type": "date"})}
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            for field in ("start_date", "end_date"):
+                if getattr(self.instance, field) is None:
+                    self.fields[field].required = False
+
     def clean(self):
         data = super().clean()
+        if {"name", "school_year"} <= data.keys():
+            if AcademicPeriod.objects.filter(
+                name=data["name"], school_year=data["school_year"],
+            ).exclude(pk=self.instance.pk).exists():
+                self.add_error("name", "Ya existe un periodo con este nombre y año.")
         if data.get("start_date") and data.get("end_date") and data["end_date"] < data["start_date"]:
             self.add_error("end_date", "La fecha final debe ser posterior a la fecha inicial.")
         return data
@@ -278,73 +333,122 @@ class AcademicPeriodForm(forms.ModelForm):
 class AcademicAssignmentForm(forms.ModelForm):
     class Meta:
         model = AcademicAssignment
-        fields = ["teacher", "subject", "course"]
+        fields = ["teacher", "subject", "course", "period", "classroom", "schedule"]
+        labels = {"teacher": "Docente", "subject": "Materia", "course": "Curso",
+                  "period": "Periodo", "classroom": "Salón", "schedule": "Horario"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["teacher"].queryset = User.objects.filter(groups__name="Docente", is_active=True).distinct().order_by("last_name", "first_name")
-        self.fields["subject"].queryset = Subject.objects.filter(is_active=True)
-        self.fields["course"].queryset = Course.objects.filter(is_active=True)
+        self.fields["teacher"].queryset = AcademicUser.objects.filter(role_id=4).order_by("name")
+        self.fields["subject"].queryset = Subject.objects.exclude(is_active=False)
+        self.fields["course"].queryset = Course.objects.exclude(is_active=False)
+        self.fields["period"].queryset = AcademicPeriod.objects.exclude(is_active=False)
+        self.fields["classroom"].queryset = Classroom.objects.exclude(is_active=False)
+
+    def clean(self):
+        data = super().clean()
+        if not set(self.Meta.fields) <= data.keys():
+            return data
+        schedule = data["schedule"]
+        related = AcademicAssignment.objects.filter(
+            period=data["period"],
+            schedule__weekday__iexact=schedule.weekday,
+            schedule__start_time__lt=schedule.end_time,
+            schedule__end_time__gt=schedule.start_time,
+        ).exclude(pk=self.instance.pk)
+        for field in ("classroom", "teacher", "course"):
+            if related.filter(**{field: data[field]}).exists():
+                self.add_error(field, "Ya existe una clase que se cruza en ese horario.")
+        return data
 
 
 class SchoolScheduleForm(forms.ModelForm):
     class Meta:
         model = SchoolSchedule
-        fields = ["assignment", "classroom", "weekday", "start_time", "end_time"]
+        fields = ["weekday", "start_time", "end_time"]
+        labels = {"weekday": "Día", "start_time": "Hora de inicio", "end_time": "Hora de finalización"}
         widgets = {"start_time": forms.TimeInput(attrs={"type": "time"}),
                    "end_time": forms.TimeInput(attrs={"type": "time"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["assignment"].queryset = AcademicAssignment.objects.select_related("teacher", "subject", "course")
-        self.fields["classroom"].queryset = Classroom.objects.filter(is_active=True)
+        labels = [label for _, label in PreviousSchedule.WEEKDAYS]
+        choices = [(label, label) for label in labels]
+        if self.instance.weekday and self.instance.weekday not in labels:
+            choices.append((self.instance.weekday, self.instance.weekday))
+        self.fields["weekday"] = forms.ChoiceField(label="Día", choices=choices)
 
     def clean(self):
         data = super().clean()
-        start, end = data.get("start_time"), data.get("end_time")
+        start, end, weekday = data.get("start_time"), data.get("end_time"), data.get("weekday")
         if start and end and end <= start:
             self.add_error("end_time", "La hora final debe ser posterior a la inicial.")
-        if not (start and end and data.get("weekday")):
-            return data
-        assignment, room = data.get("assignment"), data.get("classroom")
-        conflicts = SchoolSchedule.objects.filter(weekday=data["weekday"], start_time__lt=end, end_time__gt=start)
-        if self.instance.pk:
-            conflicts = conflicts.exclude(pk=self.instance.pk)
-        if room and conflicts.filter(classroom=room).exists():
-            self.add_error("classroom", "El salón ya está ocupado en ese horario.")
-        if assignment and conflicts.filter(assignment__teacher=assignment.teacher).exists():
-            self.add_error("assignment", "El docente ya tiene una clase en ese horario.")
-        if assignment and conflicts.filter(assignment__course=assignment.course).exists():
-            self.add_error("assignment", "El curso ya tiene una clase en ese horario.")
+        if self.instance.pk and start and end and weekday:
+            assignments = AcademicAssignment.objects.filter(schedule=self.instance)
+            for assignment in assignments:
+                overlapping = AcademicAssignment.objects.filter(
+                    period=assignment.period, schedule__weekday__iexact=weekday,
+                    schedule__start_time__lt=end, schedule__end_time__gt=start,
+                ).exclude(schedule=self.instance)
+                if overlapping.filter(Q(classroom=assignment.classroom) |
+                                      Q(teacher=assignment.teacher) |
+                                      Q(course=assignment.course)).exists():
+                    self.add_error("weekday", "El cambio genera un cruce con otra clase.")
+                    break
         return data
 
 
 class EnrollmentForm(forms.ModelForm):
+    status = forms.ChoiceField(choices=[("activa", "Activa"), ("retirada", "Retirada")],
+                               initial="activa", label="Estado")
+
     class Meta:
         model = Enrollment
-        fields = ["student", "course", "school_year", "enrolled_at", "status"]
+        fields = ["student", "assignment", "enrolled_at", "status"]
+        labels = {"student": "Estudiante", "assignment": "Asignación", "enrolled_at": "Fecha de matrícula"}
         widgets = {"enrolled_at": forms.DateInput(attrs={"type": "date"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["student"].queryset = User.objects.filter(groups__name="Estudiante", is_active=True).distinct().order_by("last_name", "first_name")
-        self.fields["course"].queryset = Course.objects.filter(is_active=True)
+        self.fields["student"].queryset = AcademicUser.objects.filter(role_id=5).order_by("name")
+        self.fields["assignment"].queryset = AcademicAssignment.objects.select_related("teacher", "subject", "course")
+        if self.instance.pk and self.instance.enrolled_at is None:
+            self.fields["enrolled_at"].required = False
 
     def clean(self):
         data = super().clean()
-        course = data.get("course")
-        school_year = data.get("school_year")
-        if course and school_year and course.school_year != school_year:
-            self.add_error("school_year", "El año debe coincidir con el año lectivo del curso.")
+        if {"student", "assignment"} <= data.keys():
+            if Enrollment.objects.filter(
+                student=data["student"], assignment=data["assignment"],
+            ).exclude(pk=self.instance.pk).exists():
+                self.add_error("student", "El estudiante ya está matriculado en esta asignación.")
         return data
 
 
 class GuardianLinkForm(forms.ModelForm):
+    relationship = forms.ChoiceField(choices=PreviousGuardianLink.RELATIONSHIPS, label="Parentesco")
+
     class Meta:
         model = GuardianLink
         fields = ["guardian", "student", "relationship"]
+        labels = {"guardian": "Acudiente", "student": "Estudiante"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["guardian"].queryset = User.objects.filter(groups__name="Acudiente", is_active=True).distinct().order_by("last_name", "first_name")
-        self.fields["student"].queryset = User.objects.filter(groups__name="Estudiante", is_active=True).distinct().order_by("last_name", "first_name")
+        self.fields["guardian"].queryset = AcademicUser.objects.filter(role_id=6).order_by("name")
+        self.fields["student"].queryset = AcademicUser.objects.filter(role_id=5).order_by("name")
+        if self.instance.guardian_id and self.instance.student_id:
+            self.fields["guardian"].disabled = True
+            self.fields["student"].disabled = True
+            if self.instance.relationship is None:
+                self.fields["relationship"].required = False
+                self.fields["relationship"].choices = [
+                    ("", "Sin parentesco registrado"), *self.fields["relationship"].choices,
+                ]
+
+    def clean(self):
+        data = super().clean()
+        if not self.instance.guardian_id and {"guardian", "student"} <= data.keys():
+            if GuardianLink.objects.filter(guardian=data["guardian"], student=data["student"]).exists():
+                self.add_error("student", "El estudiante ya está vinculado a este acudiente.")
+        return data

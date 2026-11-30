@@ -1,7 +1,7 @@
 """Vistas de gestión académica del rol docente.
 
 Las consultas usan el esquema institucional existente y limitan cada operación
-al docente relacionado por correo con la tabla `usuario`.
+a la identidad acad?mica vinculada al docente autenticado.
 """
 from decimal import Decimal, InvalidOperation
 import csv
@@ -19,19 +19,11 @@ from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_http_methods
 
 from .roles import role_required
+from .signals import academic_id
 
 
 def _docente_id(request):
-    correo = (request.user.email or "").strip().lower()
-    if not correo:
-        return None
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT id_usuario FROM usuario WHERE LOWER(TRIM(correo)) = %s LIMIT 1",
-            [correo],
-        )
-        row = cursor.fetchone()
-    return row[0] if row else None
+    return academic_id(request.user, "docente")
 
 
 def _rows(sql, params=()):
@@ -85,7 +77,8 @@ def _estudiantes(asignacion_id):
         """SELECT ma.id_matricula, us.id_usuario, us.nombre, us.correo
            FROM matricula ma
            INNER JOIN usuario us ON us.id_usuario = ma.id_estudiante
-           WHERE ma.id_asignacion = %s
+           WHERE ma.id_asignacion = %s AND us.id_rol = 5
+                 AND (ma.status IS NULL OR ma.status <> 'retirada')
            ORDER BY us.nombre""",
         [asignacion_id],
     )
@@ -132,8 +125,21 @@ def _decimal(value, label, minimo=None, maximo=None):
 
 def _validar_matricula(matricula_id, asignacion_id):
     return _row(
-        "SELECT id_matricula FROM matricula WHERE id_matricula = %s AND id_asignacion = %s",
+        """SELECT m.id_matricula FROM matricula m
+           JOIN usuario u ON u.id_usuario=m.id_estudiante AND u.id_rol=5
+           WHERE m.id_matricula=%s AND m.id_asignacion=%s
+                 AND (m.status IS NULL OR m.status <> 'retirada')""",
         [matricula_id, asignacion_id],
+    )
+
+
+def _estudiante_matriculado(estudiante_id, asignacion_id):
+    return _row(
+        """SELECT m.id_matricula FROM matricula m
+           JOIN usuario u ON u.id_usuario=m.id_estudiante AND u.id_rol=5
+           WHERE m.id_estudiante=%s AND m.id_asignacion=%s
+                 AND (m.status IS NULL OR m.status <> 'retirada')""",
+        [estudiante_id, asignacion_id],
     )
 
 
@@ -151,10 +157,7 @@ def docente_observaciones(request):
                 raise PermissionDenied
             if accion in {"crear", "editar"}:
                 estudiante_id = int(request.POST.get("id_estudiante", ""))
-                if not _row(
-                    "SELECT id_matricula FROM matricula WHERE id_estudiante=%s AND id_asignacion=%s",
-                    [estudiante_id, asignacion_id],
-                ):
+                if not _estudiante_matriculado(estudiante_id, asignacion_id):
                     raise ValidationError("El estudiante no está matriculado en esta clase.")
                 descripcion = (request.POST.get("descripcion") or "").strip()
                 if not descripcion:
@@ -211,7 +214,7 @@ def docente_observaciones(request):
         """SELECT ob.id_observacion, ob.id_estudiante, ob.id_asignacion, ob.descripcion, ob.fecha,
                   us.nombre AS estudiante, cu.nombre AS curso, ma.nombre AS materia
            FROM observador ob
-           INNER JOIN usuario us ON us.id_usuario=ob.id_estudiante
+           INNER JOIN usuario us ON us.id_usuario=ob.id_estudiante AND us.id_rol=5
            INNER JOIN asignacion_academica aa ON aa.id_asignacion=ob.id_asignacion
            INNER JOIN curso cu ON cu.id_curso=aa.id_curso
            INNER JOIN materia ma ON ma.id_materia=aa.id_materia
@@ -345,11 +348,13 @@ def docente_dashboard(request):
     total_estudiantes = _row(
         """SELECT COUNT(DISTINCT ma.id_estudiante) AS total
            FROM matricula ma INNER JOIN asignacion_academica aa ON aa.id_asignacion=ma.id_asignacion
-           WHERE aa.id_docente=%s""", [docente_id]
+           JOIN usuario u ON u.id_usuario=ma.id_estudiante AND u.id_rol=5
+           WHERE aa.id_docente=%s AND (ma.status IS NULL OR ma.status <> 'retirada')""", [docente_id]
     )["total"]
     total_notas = _row(
         """SELECT COUNT(*) AS total FROM nota n
            INNER JOIN matricula mt ON mt.id_matricula=n.id_matricula
+           JOIN usuario u ON u.id_usuario=mt.id_estudiante AND u.id_rol=5
            INNER JOIN asignacion_academica aa ON aa.id_asignacion=mt.id_asignacion
            WHERE aa.id_docente=%s""", [docente_id]
     )["total"]
@@ -421,7 +426,8 @@ def _importar_notas_csv(upload, asignacion_id, docente_id):
         """SELECT ma.id_matricula, us.nombre
            FROM matricula ma
            INNER JOIN usuario us ON us.id_usuario = ma.id_estudiante
-           WHERE ma.id_asignacion = %s
+           WHERE ma.id_asignacion = %s AND us.id_rol = 5
+                 AND (ma.status IS NULL OR ma.status <> 'retirada')
            ORDER BY us.nombre""",
         [asignacion_id],
     )
@@ -510,7 +516,7 @@ def docente_notas(request):
                             messages.success(request, "La nota se registró correctamente.")
                         else:
                             nota_id = int(request.POST.get("id_nota", ""))
-                            owned_note = _row("""SELECT n.id_nota FROM nota n INNER JOIN matricula ma ON ma.id_matricula=n.id_matricula INNER JOIN asignacion_academica aa ON aa.id_asignacion=ma.id_asignacion WHERE n.id_nota=%s AND aa.id_docente=%s AND aa.id_asignacion=%s""", [nota_id, docente_id, asignacion_id])
+                            owned_note = _row("""SELECT n.id_nota FROM nota n INNER JOIN matricula ma ON ma.id_matricula=n.id_matricula JOIN usuario us ON us.id_usuario=ma.id_estudiante AND us.id_rol=5 INNER JOIN asignacion_academica aa ON aa.id_asignacion=ma.id_asignacion WHERE n.id_nota=%s AND aa.id_docente=%s AND aa.id_asignacion=%s""", [nota_id, docente_id, asignacion_id])
                             if not owned_note:
                                 raise Http404
                             _execute("UPDATE nota SET id_matricula=%s, valor=%s, tipo=%s, porcentaje=%s, fecha=%s WHERE id_nota=%s", [matricula_id, valor, tipo, porcentaje, fecha, nota_id])
@@ -520,7 +526,7 @@ def docente_notas(request):
                     nota_id = int(request.POST.get("id_nota", ""))
                     with transaction.atomic():
                         with connection.cursor() as cursor:
-                            cursor.execute("""DELETE n FROM nota n INNER JOIN matricula ma ON ma.id_matricula=n.id_matricula INNER JOIN asignacion_academica aa ON aa.id_asignacion=ma.id_asignacion WHERE n.id_nota=%s AND aa.id_docente=%s AND aa.id_asignacion=%s""", [nota_id, docente_id, asignacion_id])
+                            cursor.execute("""DELETE n FROM nota n INNER JOIN matricula ma ON ma.id_matricula=n.id_matricula JOIN usuario us ON us.id_usuario=ma.id_estudiante AND us.id_rol=5 INNER JOIN asignacion_academica aa ON aa.id_asignacion=ma.id_asignacion WHERE n.id_nota=%s AND aa.id_docente=%s AND aa.id_asignacion=%s""", [nota_id, docente_id, asignacion_id])
                             if cursor.rowcount != 1:
                                 raise Http404
                         _registrar_historial(docente_id, f"Eliminó nota (ID {nota_id})", "nota")
@@ -539,7 +545,7 @@ def docente_notas(request):
                   us.nombre AS estudiante, cu.nombre AS curso, ma.nombre AS materia,
                   pe.nombre AS periodo, aa.id_asignacion
            FROM nota n INNER JOIN matricula mt ON mt.id_matricula=n.id_matricula
-           INNER JOIN usuario us ON us.id_usuario=mt.id_estudiante
+           INNER JOIN usuario us ON us.id_usuario=mt.id_estudiante AND us.id_rol=5
            INNER JOIN asignacion_academica aa ON aa.id_asignacion=mt.id_asignacion
            INNER JOIN materia ma ON ma.id_materia=aa.id_materia
            INNER JOIN curso cu ON cu.id_curso=aa.id_curso
@@ -576,7 +582,7 @@ def docente_citaciones(request):
                 raise PermissionDenied
             if accion in {"crear", "editar"}:
                 estudiante_id = int(request.POST.get("id_estudiante", ""))
-                if not _row("SELECT id_matricula FROM matricula WHERE id_estudiante=%s AND id_asignacion=%s", [estudiante_id, asignacion_id]):
+                if not _estudiante_matriculado(estudiante_id, asignacion_id):
                     raise ValidationError("El estudiante no está matriculado en esta clase.")
                 motivo = (request.POST.get("motivo") or "").strip()
                 if not motivo:
@@ -615,7 +621,7 @@ def docente_citaciones(request):
     citaciones = _rows(
         """SELECT ci.id_citacion, ci.id_estudiante, ci.id_asignacion, ci.motivo, ci.fecha,
                   us.nombre AS estudiante, cu.nombre AS curso, ma.nombre AS materia
-           FROM citacion ci INNER JOIN usuario us ON us.id_usuario=ci.id_estudiante
+           FROM citacion ci INNER JOIN usuario us ON us.id_usuario=ci.id_estudiante AND us.id_rol=5
            INNER JOIN asignacion_academica aa ON aa.id_asignacion=ci.id_asignacion
            INNER JOIN materia ma ON ma.id_materia=aa.id_materia
            INNER JOIN curso cu ON cu.id_curso=aa.id_curso

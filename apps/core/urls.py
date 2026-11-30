@@ -119,7 +119,7 @@ urlpatterns = [
         name="rector_reportes",
     ),
     path(
-        "dashboard/rector/<str:module>/<int:pk>/eliminar/",
+        "dashboard/rector/<str:module>/<str:pk>/eliminar/",
         views.rector_registro_eliminar,
         name="rector_registro_eliminar",
     ),

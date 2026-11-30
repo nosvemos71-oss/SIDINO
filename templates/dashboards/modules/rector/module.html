@@ -1,98 +1,14 @@
 
-{% extends "layouts/dashboard_base.html" %}
+{% extends "dashboards/modules/rector/base.html" %}
 {% load static %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/dashboards/rector_modules.css' %}">
 {% endblock %}
 
-{% block avatar %}{{ user_initials }}{% endblock %}
-{% block user_name %}{{ display_name }}{% endblock %}
-{% block user_role %}{{ display_role }}{% endblock %}
 
-{% block navigation %}
-<a href="/inicio/" class="nav-link">
-    <i class="fa-solid fa-house"></i>
-    <span>Inicio</span>
-</a>
 
-{% if request.user.is_superuser or perms.permissions.manage_users %}
-<a href="/dashboard/rector/usuarios/" class="nav-link {% if module_key == 'usuarios' %}active{% endif %}">
-    <i class="fa-solid fa-users"></i>
-    <span>Usuarios</span>
-</a>
-{% endif %}
 
-<a href="/dashboard/rector/materias/" class="nav-link {% if module_key == 'materias' %}active{% endif %}">
-    <i class="fa-solid fa-book"></i>
-    <span>Materias</span>
-</a>
-
-<a href="/dashboard/rector/cursos/" class="nav-link {% if module_key == 'cursos' %}active{% endif %}">
-    <i class="fa-solid fa-graduation-cap"></i>
-    <span>Cursos</span>
-</a>
-
-<a href="/dashboard/rector/salones/" class="nav-link {% if module_key == 'salones' %}active{% endif %}">
-    <i class="fa-solid fa-door-open"></i>
-    <span>Salones</span>
-</a>
-
-<a href="/dashboard/rector/horarios/" class="nav-link {% if module_key == 'horarios' %}active{% endif %}">
-    <i class="fa-solid fa-calendar"></i>
-    <span>Horarios</span>
-</a>
-
-<a href="/dashboard/rector/periodos/" class="nav-link {% if module_key == 'periodos' %}active{% endif %}">
-    <i class="fa-solid fa-calendar-days"></i>
-    <span>Periodos</span>
-</a>
-
-<a href="/dashboard/rector/asignaciones/" class="nav-link {% if module_key == 'asignaciones' %}active{% endif %}">
-    <i class="fa-solid fa-clipboard-list"></i>
-    <span>Asignaciones</span>
-</a>
-
-<a href="/dashboard/rector/matriculas/" class="nav-link {% if module_key == 'matriculas' %}active{% endif %}">
-    <i class="fa-solid fa-file-lines"></i>
-    <span>Matrículas</span>
-</a>
-
-<a href="/dashboard/rector/acudientes/" class="nav-link {% if module_key == 'acudientes' %}active{% endif %}">
-    <i class="fa-solid fa-user-group"></i>
-    <span>Acudientes</span>
-</a>
-
-<a href="/dashboard/rector/historial/" class="nav-link {% if module_key == 'historial' %}active{% endif %}">
-    <i class="fa-solid fa-clock-rotate-left"></i>
-    <span>Historial</span>
-</a>
-
-<a href="/dashboard/rector/reportes/" class="nav-link {% if module_key == 'reportes' %}active{% endif %}">
-    <i class="fa-solid fa-chart-column"></i>
-    <span>Reportes</span>
-</a>
-{% endblock %}
-
-{% block sidebar_footer %}
-
-<a href="{% url 'configuracion' %}" class="nav-link">
-    <i class="fa-solid fa-gear"></i>
-    <span>Configuración</span>
-</a>
-
-<form action="{% url 'logout' %}" method="post" class="logout-form">
-    {% csrf_token %}
-    <button type="submit" class="nav-link logout-link">
-        <i class="fa-solid fa-right-from-bracket"></i>
-        <span>Cerrar sesión</span>
-    </button>
-</form>
-{% endblock %}
-
-{% block topbar_avatar %}{{ user_initials }}{% endblock %}
-{% block topbar_name %}{{ display_name }}{% endblock %}
-{% block topbar_role %}{{ display_role }}{% endblock %}
 
 {% block breadcrumb %}
 Inicio / Rector / {{ module.title }}
@@ -215,10 +131,10 @@ Inicio / Rector / {{ module.title }}
                                     {% else %}
                                         status-neutral
                                     {% endif %}">
-                                    {{ value }}
+                                    {{ value|default_if_none:"—" }}
                                 </span>
                             {% else %}
-                                {{ value }}
+                                {{ value|default_if_none:"—" }}
                             {% endif %}
                         </td>
                         {% endfor %}
@@ -285,7 +201,7 @@ Inicio / Rector / {{ module.title }}
                         {% if module.form %}
             <form id="moduleForm" method="post" action="{{ request.path }}">
                 {% csrf_token %}
-                {% if module.editing %}<input type="hidden" name="object_id" value="{{ module.form.instance.pk }}">{% endif %}
+                {% if module.editing %}<input type="hidden" name="object_id" value="{{ module.edit_id|default:module.form.instance.pk }}">{% endif %}
                 {% if module.form.non_field_errors %}<div class="module-form-errors">{{ module.form.non_field_errors }}</div>{% endif %}
                 <div class="module-form-grid">
                     {% for field in module.form %}

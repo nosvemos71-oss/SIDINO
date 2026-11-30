@@ -449,3 +449,14 @@
     }
 
 }
+
+.rector-overview-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.rector-overview-list li {
+    padding: .75rem 0;
+    overflow-wrap: anywhere;
+}

@@ -94,8 +94,8 @@
             </div>
 
             <div>
-                <span class="student-stat-title">Promedio general</span>
-                <h3>4.2</h3>
+                <span class="student-stat-title">Promedio de notas</span>
+                <h3>{{ mean_grade|floatformat:2|default:"—" }}</h3>
                 <p>Desempeño académico</p>
             </div>
         </div>
@@ -107,7 +107,7 @@
 
             <div>
                 <span class="student-stat-title">Materias</span>
-                <h3>12</h3>
+                <h3>{{ subject_count }}</h3>
                 <p>Asignaturas del periodo</p>
             </div>
         </div>
@@ -119,7 +119,7 @@
 
             <div>
                 <span class="student-stat-title">Asistencia</span>
-                <h3>96%</h3>
+                <h3>—</h3>
                 <p>Asistencia acumulada</p>
             </div>
         </div>
@@ -130,8 +130,8 @@
             </div>
 
             <div>
-                <span class="student-stat-title">Actividades</span>
-                <h3>4</h3>
+                <span class="student-stat-title">Boletines</span>
+                <h3>{{ report_count }}</h3>
                 <p>Pendientes por revisar</p>
             </div>
         </div>
@@ -150,7 +150,7 @@
 
         <div class="student-quick-grid">
 
-            <a href="#" class="student-quick-card">
+            <a href="{% url 'estudiante_notas' %}" class="student-quick-card">
                 <div class="student-quick-icon blue">
                     <i class="fas fa-graduation-cap"></i>
                 </div>
@@ -161,7 +161,7 @@
                 <i class="fas fa-arrow-right student-quick-arrow"></i>
             </a>
 
-            <a href="#" class="student-quick-card">
+            <a href="{% url 'estudiante_horarios' %}" class="student-quick-card">
                 <div class="student-quick-icon purple">
                     <i class="fas fa-calendar-alt"></i>
                 </div>
@@ -172,7 +172,7 @@
                 <i class="fas fa-arrow-right student-quick-arrow"></i>
             </a>
 
-            <a href="#" class="student-quick-card">
+            <a href="{% url 'estudiante_boletines' %}" class="student-quick-card">
                 <div class="student-quick-icon green">
                     <i class="fas fa-file-alt"></i>
                 </div>
@@ -183,7 +183,7 @@
                 <i class="fas fa-arrow-right student-quick-arrow"></i>
             </a>
 
-            <a href="#" class="student-quick-card">
+            <a href="{% url 'estudiante_observaciones' %}" class="student-quick-card">
                 <div class="student-quick-icon orange">
                     <i class="fas fa-comment-dots"></i>
                 </div>
@@ -207,118 +207,30 @@
                 <p>Resumen de tus calificaciones por asignatura.</p>
             </div>
 
-            <a href="#" class="student-see-more">
+            <a href="{% url 'estudiante_notas' %}" class="student-see-more">
                 Ver todas <i class="fas fa-arrow-right"></i>
             </a>
         </div>
 
         <div class="student-grades-card">
 
+            {% for grade in recent_grades %}
+            {% cycle "blue" "purple" "green" "orange" "red" as grade_color silent %}
             <div class="student-grade-row">
                 <div class="student-subject">
-                    <div class="subject-icon blue">
-                        <i class="fas fa-calculator"></i>
-                    </div>
-
-                    <div>
-                        <h4>Matemáticas</h4>
-                        <p>Docente asignado</p>
-                    </div>
+                    <div class="subject-icon {{ grade_color }}"><i class="fas fa-book"></i></div>
+                    <div><h4>{{ grade.materia }}</h4><p>{{ grade.tipo }} · {{ grade.periodo }}</p></div>
                 </div>
-
                 <div class="student-grade-progress">
                     <div class="student-grade-bar">
-                        <div class="grade-fill blue-fill" style="width:85%"></div>
+                        <div class="grade-fill {{ grade_color }}-fill" style="width:{% widthratio grade.valor 10 100 %}%"></div>
                     </div>
                 </div>
-
-                <span class="student-grade excellent">4.5</span>
+                <span class="student-grade">{{ grade.valor }}</span>
             </div>
-
-            <div class="student-grade-row">
-                <div class="student-subject">
-                    <div class="subject-icon purple">
-                        <i class="fas fa-book"></i>
-                    </div>
-
-                    <div>
-                        <h4>Lengua castellana</h4>
-                        <p>Docente asignado</p>
-                    </div>
-                </div>
-
-                <div class="student-grade-progress">
-                    <div class="student-grade-bar">
-                        <div class="grade-fill purple-fill" style="width:78%"></div>
-                    </div>
-                </div>
-
-                <span class="student-grade good">4.0</span>
-            </div>
-
-            <div class="student-grade-row">
-                <div class="student-subject">
-                    <div class="subject-icon green">
-                        <i class="fas fa-flask"></i>
-                    </div>
-
-                    <div>
-                        <h4>Ciencias naturales</h4>
-                        <p>Docente asignado</p>
-                    </div>
-                </div>
-
-                <div class="student-grade-progress">
-                    <div class="student-grade-bar">
-                        <div class="grade-fill green-fill" style="width:92%"></div>
-                    </div>
-                </div>
-
-                <span class="student-grade excellent">4.8</span>
-            </div>
-
-            <div class="student-grade-row">
-                <div class="student-subject">
-                    <div class="subject-icon orange">
-                        <i class="fas fa-globe"></i>
-                    </div>
-
-                    <div>
-                        <h4>Ciencias sociales</h4>
-                        <p>Docente asignado</p>
-                    </div>
-                </div>
-
-                <div class="student-grade-progress">
-                    <div class="student-grade-bar">
-                        <div class="grade-fill orange-fill" style="width:70%"></div>
-                    </div>
-                </div>
-
-                <span class="student-grade good">3.8</span>
-            </div>
-
-            <div class="student-grade-row">
-                <div class="student-subject">
-                    <div class="subject-icon red">
-                        <i class="fas fa-language"></i>
-                    </div>
-
-                    <div>
-                        <h4>Inglés</h4>
-                        <p>Docente asignado</p>
-                    </div>
-                </div>
-
-                <div class="student-grade-progress">
-                    <div class="student-grade-bar">
-                        <div class="grade-fill red-fill" style="width:65%"></div>
-                    </div>
-                </div>
-
-                <span class="student-grade average">3.5</span>
-            </div>
-
+            {% empty %}
+            <p>Sin calificaciones registradas.</p>
+            {% endfor %}
         </div>
 
     </section>
@@ -332,62 +244,34 @@
             <div class="student-section-header">
                 <div>
                     <h2>Mi horario</h2>
-                    <p>Próximas clases programadas.</p>
+                    <p>Clases de tus matrículas vigentes.</p>
                 </div>
 
-                <a href="#" class="student-see-more">
+                <a href="{% url 'estudiante_horarios' %}" class="student-see-more">
                     Ver horario
                 </a>
             </div>
 
             <div class="student-schedule-list">
 
+                {% for enrollment in scheduled_classes %}
+                {% with class=enrollment.assignment %}
                 <div class="student-schedule-item">
                     <div class="schedule-time">
-                        <strong>07:00</strong>
-                        <span>AM</span>
+                        <strong>{{ class.schedule.start_time|time:"H:i" }}</strong>
+                        <span>{{ class.schedule.weekday }}</span>
                     </div>
-
-                    <div class="schedule-line blue-line"></div>
-
+                    <div class="schedule-line {% cycle 'blue-line' 'purple-line' 'green-line' %}"></div>
                     <div class="schedule-details">
-                        <h4>Matemáticas</h4>
-                        <p>Salón 204 · Grado 10° A</p>
-                    </div>
-
-                    <span class="schedule-badge blue-badge">Próxima</span>
-                </div>
-
-                <div class="student-schedule-item">
-                    <div class="schedule-time">
-                        <strong>09:00</strong>
-                        <span>AM</span>
-                    </div>
-
-                    <div class="schedule-line purple-line"></div>
-
-                    <div class="schedule-details">
-                        <h4>Lengua castellana</h4>
-                        <p>Salón 105 · Grado 10° A</p>
+                        <h4>{{ class.subject }}</h4>
+                        <p>{{ class.classroom }} · {{ class.course }}</p>
                     </div>
                 </div>
-
-                <div class="student-schedule-item">
-                    <div class="schedule-time">
-                        <strong>10:30</strong>
-                        <span>AM</span>
-                    </div>
-
-                    <div class="schedule-line green-line"></div>
-
-                    <div class="schedule-details">
-                        <h4>Ciencias naturales</h4>
-                        <p>Laboratorio · Grado 10° A</p>
-                    </div>
-                </div>
-
+                {% endwith %}
+                {% empty %}
+                <p>Sin clases programadas.</p>
+                {% endfor %}
             </div>
-
         </div>
 
         <!-- Observaciones -->
@@ -400,47 +284,22 @@
                 </div>
             </div>
 
+            {% for observation in recent_observations %}
             <div class="student-observation">
-
                 <div class="observation-header">
-                    <div class="observation-icon blue">
-                        <i class="fas fa-user"></i>
-                    </div>
-
+                    <div class="observation-icon {% cycle 'blue' 'purple' %}"><i class="fas fa-user"></i></div>
                     <div>
-                        <h4>Matemáticas</h4>
-                        <span>Docente · Hoy</span>
+                        <h4>{{ observation.materia }}</h4>
+                        <span>{{ observation.docente }} · {{ observation.fecha|date:"d/m/Y" }}</span>
                     </div>
                 </div>
-
-                <p>
-                    Se destaca la participación activa en clase
-                    y el buen desarrollo de las actividades.
-                </p>
-
+                <p>{{ observation.descripcion }}</p>
             </div>
+            {% empty %}
+            <p>Sin observaciones registradas.</p>
+            {% endfor %}
 
-            <div class="student-observation">
-
-                <div class="observation-header">
-                    <div class="observation-icon purple">
-                        <i class="fas fa-user"></i>
-                    </div>
-
-                    <div>
-                        <h4>Lengua castellana</h4>
-                        <span>Docente · Ayer</span>
-                    </div>
-                </div>
-
-                <p>
-                    Se recomienda fortalecer la lectura y
-                    entregar las actividades en las fechas establecidas.
-                </p>
-
-            </div>
-
-            <a href="#" class="student-observations-link">
+            <a href="{% url 'estudiante_observaciones' %}" class="student-observations-link">
                 Ver todas las observaciones
                 <i class="fas fa-arrow-right"></i>
             </a>
