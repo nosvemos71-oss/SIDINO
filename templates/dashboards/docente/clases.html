@@ -1,0 +1,85 @@
+{% extends 'layouts/dashboard_base.html' %}
+{% load static %}
+
+{% block title %}Mis clases | SIDINO{% endblock %}
+{% block user_name %}{{ request.user.get_full_name|default:request.user.username }}{% endblock %}
+{% block user_role %}Docente{% endblock %}
+{% block avatar %}DO{% endblock %}
+{% block topbar_name %}{{ request.user.get_full_name|default:request.user.username }}{% endblock %}
+{% block topbar_role %}Docente{% endblock %}
+{% block topbar_avatar %}DO{% endblock %}
+{% block breadcrumb %}Docente / Mis clases{% endblock %}
+{% block page_title %}Mis clases{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboards/docente.css' %}">
+<style>
+.teacher-data-page { display:grid; gap:22px; }
+.teacher-data-summary { display:flex; flex-wrap:wrap; gap:14px; }
+.teacher-data-summary article, .teacher-assignment { background:var(--card-bg, #fff); border:1px solid var(--border-color, #e5e7eb); border-radius:14px; padding:20px; }
+.teacher-data-summary article { min-width:170px; }
+.teacher-data-summary strong { display:block; font-size:1.7rem; margin-top:6px; }
+.teacher-assignment h3 { margin:0 0 8px; }
+.teacher-assignment-meta { display:flex; flex-wrap:wrap; gap:10px 20px; color:var(--text-secondary, #64748b); margin-bottom:18px; }
+.teacher-student-table { width:100%; border-collapse:collapse; }
+.teacher-student-table th, .teacher-student-table td { padding:11px 12px; text-align:left; border-bottom:1px solid var(--border-color, #e5e7eb); }
+.teacher-student-table th { font-size:.85rem; }
+.teacher-empty { padding:22px; border-radius:12px; background:var(--card-bg, #fff); border:1px dashed var(--border-color, #cbd5e1); }
+</style>
+{% endblock %}
+
+{% block navigation %}
+<a href="/dashboard/docente/" class="nav-link"><i class="fa-solid fa-house"></i><span>Inicio</span></a>
+<a href="/dashboard/docente/clases/" class="nav-link active"><i class="fa-solid fa-chalkboard"></i><span>Mis clases</span></a>
+<a href="/dashboard/docente/notas/" class="nav-link"><i class="fa-solid fa-clipboard-list"></i><span>Notas</span></a>
+<a href="/dashboard/docente/citaciones/" class="nav-link"><i class="fa-solid fa-envelope"></i><span>Citaciones</span></a>
+<a href="/dashboard/docente/observaciones/" class="nav-link"><i class="fa-solid fa-comment-dots"></i><span>Observaciones</span></a>
+<a href="/dashboard/docente/contenido/" class="nav-link"><i class="fa-solid fa-book-open"></i><span>Contenido</span></a>
+<a href="/dashboard/docente/historial/" class="nav-link"><i class="fa-solid fa-clock-rotate-left"></i><span>Historial</span></a>
+{% endblock %}
+
+{% block content %}
+<div class="teacher-data-page">
+    <section class="teacher-data-summary">
+        <article><span>Clases asignadas</span><strong>{{ total_clases }}</strong></article>
+        <article><span>Estudiantes matriculados</span><strong>{{ total_estudiantes }}</strong></article>
+    </section>
+
+    {% if clases %}
+        {% for clase in clases %}
+        <section class="teacher-assignment">
+            <h3>{{ clase.materia }} · {{ clase.curso }}</h3>
+            <div class="teacher-assignment-meta">
+                <span><i class="fa-regular fa-calendar"></i> {{ clase.dia }}</span>
+                <span><i class="fa-regular fa-clock"></i> {{ clase.hora_inicio|time:"H:i" }} – {{ clase.hora_fin|time:"H:i" }}</span>
+                <span><i class="fa-solid fa-location-dot"></i> Salón {{ clase.salon }}</span>
+                <span>{{ clase.periodo }} · {{ clase.anio }}</span>
+                <span>{{ clase.total_estudiantes }} estudiante(s)</span>
+            </div>
+
+            <h4>Estudiantes matriculados</h4>
+            <div style="overflow-x:auto">
+                <table class="teacher-student-table">
+                    <thead><tr><th>Identificación</th><th>Estudiante</th><th>Correo</th></tr></thead>
+                    <tbody>
+                    {% for estudiante in clase.estudiantes %}
+                        <tr><td>{{ estudiante.id }}</td><td>{{ estudiante.nombre }}</td><td>{{ estudiante.correo }}</td></tr>
+                    {% empty %}
+                        <tr><td colspan="3">Esta clase todavía no tiene estudiantes matriculados.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        {% endfor %}
+    {% else %}
+        <div class="teacher-empty">
+            {% if not request.user.email %}
+                Tu cuenta de Django no tiene un correo electrónico. Contacta al administrador para completar tu vinculación institucional.
+            {% else %}
+                No se encontraron clases asociadas a tu cuenta. Verifica que tu correo coincida con el registrado en la tabla <strong>usuario</strong> y que tengas asignaciones académicas.
+            {% endif %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

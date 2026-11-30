@@ -616,3 +616,16 @@
         font-size: 9px;
     }
 }
+
+/* Importación CSV: pasos claros y controles con mejor separación */
+.teacher-csv-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 14px 0 20px;
+}
+.teacher-csv-actions .teacher-muted {
+    margin: 0;
+    line-height: 1.6;
+}

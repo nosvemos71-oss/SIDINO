@@ -23,7 +23,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     # Aplicaciones del proyecto
-    "apps.core",
+    "apps.core.apps.CoreConfig",
 ]
 
 MIDDLEWARE = [
