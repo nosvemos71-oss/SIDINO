@@ -22,8 +22,11 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    # Aplicaciones del proyecto
+
+    # Aplicaciones SIDINO
     "apps.core.apps.CoreConfig",
+    "apps.permissions",
+    "apps.users",
 ]
 
 MIDDLEWARE = [
@@ -50,6 +53,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "apps.core.context_processors.user_identity",
             ],
         },
     },
@@ -69,6 +73,7 @@ DATABASES = {
         "PORT": env("DB_PORT", default="3306"),
         "OPTIONS": {
             "charset": "utf8mb4",
+            "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
         },
     }
 }

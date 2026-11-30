@@ -4,13 +4,13 @@
 
 {% block title %}Panel Rector | SIDINO{% endblock %}
 
-{% block user_name %}Rector{% endblock %}
-{% block user_role %}Dirección institucional{% endblock %}
-{% block avatar %}R{% endblock %}
+{% block user_name %}{{ display_name }}{% endblock %}
+{% block user_role %}{{ display_role }}{% endblock %}
+{% block avatar %}{{ user_initials }}{% endblock %}
 
-{% block topbar_name %}Rector{% endblock %}
-{% block topbar_role %}Dirección institucional{% endblock %}
-{% block topbar_avatar %}R{% endblock %}
+{% block topbar_name %}{{ display_name }}{% endblock %}
+{% block topbar_role %}{{ display_role }}{% endblock %}
+{% block topbar_avatar %}{{ user_initials }}{% endblock %}
 
 {% block breadcrumb %}Rector / Inicio{% endblock %}
 {% block page_title %}Panel de control{% endblock %}
@@ -28,7 +28,7 @@
 
 <span class="nav-section-title">GESTIÓN INSTITUCIONAL</span>
 
-{% if request.user.is_superuser or perms.auth.view_user or perms.auth.change_user %}
+{% if request.user.is_superuser or perms.permissions.manage_users %}
 <a href="/dashboard/rector/usuarios/" class="nav-link">
     <i class="fa-solid fa-users"></i>
     <span>Gestión de usuarios</span>
@@ -129,7 +129,7 @@
 
             <div class="stat-info">
                 <span>Total estudiantes</span>
-                <h3>--</h3>
+                <h3>{{ total_estudiantes }}</h3>
                 <small>Estudiantes matriculados</small>
             </div>
         </div>
@@ -142,7 +142,7 @@
 
             <div class="stat-info">
                 <span>Total docentes</span>
-                <h3>--</h3>
+                <h3>{{ total_docentes }}</h3>
                 <small>Docentes registrados</small>
             </div>
         </div>
@@ -155,7 +155,7 @@
 
             <div class="stat-info">
                 <span>Total cursos</span>
-                <h3>--</h3>
+                <h3>{{ total_cursos }}</h3>
                 <small>Cursos institucionales</small>
             </div>
         </div>
@@ -168,7 +168,7 @@
 
             <div class="stat-info">
                 <span>Total materias</span>
-                <h3>--</h3>
+                <h3>{{ total_materias }}</h3>
                 <small>Materias registradas</small>
             </div>
         </div>

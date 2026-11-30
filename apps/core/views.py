@@ -1,7 +1,28 @@
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.db import connection
+from django.contrib import messages
+from django.db.models.deletion import ProtectedError
+from django.http import Http404
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from .forms import (InstitutionalUserForm, SubjectForm, CourseForm, ClassroomForm, AcademicPeriodForm,
+                    AcademicAssignmentForm, SchoolScheduleForm, EnrollmentForm,
+                    GuardianLinkForm)
+
+from .models import (
+    UserProfile,
+    Subject,
+    Course,
+    Classroom,
+    AcademicPeriod,
+    AcademicAssignment,
+    SchoolSchedule,
+    Enrollment,
+    GuardianLink,
+    ActivityLog,
+)
 
 from .roles import (
     ROLE_GROUP_NAMES,
@@ -9,6 +30,17 @@ from .roles import (
     get_active_role,
     role_required,
 )
+
+def _log_rector_activity(request, action, module, description):
+    actor = request.user
+
+    ActivityLog.objects.create(
+        actor=actor,
+        actor_name=actor.get_full_name().strip() or actor.get_username(),
+        action=action,
+        module=module,
+        description=description,
+    )
 
 
 def dashboard(request):
@@ -22,8 +54,23 @@ def dashboard(request):
 
 @role_required("rector")
 def dashboard_rector(request):
-    return render(request, "dashboard_preview.html")
+    User = get_user_model()
 
+    context = {
+        "total_estudiantes": User.objects.filter(
+            groups__name=ROLE_GROUP_NAMES["estudiante"]
+        ).distinct().count(),
+
+        "total_docentes": User.objects.filter(
+            groups__name=ROLE_GROUP_NAMES["docente"]
+        ).distinct().count(),
+
+        "total_cursos": Course.objects.count(),
+
+        "total_materias": Subject.objects.count(),
+    }
+
+    return render(request, "dashboard_preview.html", context)
 
 @role_required("administrativo")
 def dashboard_administrativo(request):
@@ -46,6 +93,7 @@ def dashboard_estudiante(request):
     return render(request, "dashboards/estudiante.html")
 
 
+@role_required("acudiente")
 def dashboard_acudiente(request):
     from .acudiente_views import dashboard_acudiente as portal_acudiente
     return portal_acudiente(request)
@@ -295,30 +343,299 @@ def rector_module(request, module):
     data = RECTOR_MODULES.get(module)
 
     if data is None:
-        return render(request, "404.html", status=404)
-
-    context = {
-        "module_key": module,
-        "module": data,
+        raise Http404("Módulo no encontrado")
+    if module == "usuarios" and not request.user.has_perm("permissions.manage_users"):
+        raise PermissionDenied
+    data = data.copy()
+    CRUD = {
+        "materias": (Subject, SubjectForm),
+        "cursos": (Course, CourseForm),
+        "salones": (Classroom, ClassroomForm),
+        "periodos": (AcademicPeriod, AcademicPeriodForm),
+        "asignaciones": (AcademicAssignment, AcademicAssignmentForm),
+        "horarios": (SchoolSchedule, SchoolScheduleForm),
+        "matriculas": (Enrollment, EnrollmentForm),
+        "acudientes": (GuardianLink, GuardianLinkForm),
     }
+    if module == "usuarios":
+        User = get_user_model()
+        edit_id = request.POST.get("object_id") if request.method == "POST" else request.GET.get("edit")
+        instance = get_object_or_404(User, pk=edit_id) if edit_id else None
+        form = InstitutionalUserForm(
+            request.POST or None,
+            instance=instance,
+            request=request,
+        )
+        if request.method == "POST" and form.is_valid():
+            action = "update" if instance else "create"
 
-    return render(
-        request,
-        "dashboards/modules/rector/module.html",
-        context,
-    )
+            user = form.save()
+
+            target_name = user.get_full_name().strip() or user.get_username()
+
+            description = (
+                f"Editó el usuario {target_name}"
+                if action == "update"
+                else f"Creó el usuario {target_name}"
+            )
+
+            _log_rector_activity(
+                request,
+                action,
+                "usuarios",
+                description,
+            )
+
+            messages.success(request, "Usuario guardado correctamente.")
+            return redirect(request.path)
+
+        data["form"] = form
+        data["editing"] = bool(instance)
+        data["button"] = "Editar usuario" if instance else "Nuevo usuario"
+
+    model_form = CRUD.get(module)
+    instance = None
+    if model_form:
+        model, form_class = model_form
+        edit_id = request.POST.get("object_id") if request.method == "POST" else request.GET.get("edit")
+        if edit_id:
+            instance = get_object_or_404(model, pk=edit_id)
+        form = form_class(request.POST or None, instance=instance)
+        if request.method == "POST" and form.is_valid():
+            action = "update" if instance else "create"
+
+            record = form.save()
+
+            description = (
+                f"Editó el registro: {record}"
+                if action == "update"
+                else f"Creó el registro: {record}"
+            )
+
+            _log_rector_activity(
+                request,
+                action,
+                module,
+                description,
+            )
+
+            return redirect(request.path)
+
+        data["form"] = form
+        data["editing"] = bool(instance)
+        data["button"] = "Editar registro" if instance else data.get("button")
+
+    # Datos mostrados en los módulos que ya cuentan con modelo.
+    if module == "usuarios":
+        User = get_user_model()
+        users = User.objects.prefetch_related("groups").order_by(
+            "first_name", "last_name"
+        )
+        rows = []
+        role_counts = {name: 0 for name in ROLE_GROUP_NAMES.values()}
+        for user in users:
+            role = next((g.name for g in user.groups.all() if g.name in role_counts), "Sin rol")
+            if role in role_counts:
+                role_counts[role] += 1
+            rows.append({
+                "id": user.pk,
+                "is_self": user.pk == request.user.pk,
+                "is_active": user.is_active,
+                "values": [user.get_full_name().strip() or user.username,
+                    user.email or "Sin correo", role,
+                    "Activo" if user.is_active else "Inactivo"],
+            })
+        data["rows"] = rows
+        data["stats"] = [
+            {"label": "Usuarios", "value": users.count(), "icon": "fa-users"},
+            {"label": "Administrativos", "value": role_counts["Administrativo"], "icon": "fa-user-tie"},
+            {"label": "Docentes", "value": role_counts["Docente"], "icon": "fa-chalkboard-user"},
+            {"label": "Estudiantes", "value": role_counts["Estudiante"], "icon": "fa-graduation-cap"},
+        ]
+    elif module == "materias":
+        records = Subject.objects.all()
+        data["columns"] = ["Materia", "Área", "Horas semanales", "Estado"]
+        data["rows"] = [{"id": x.pk, "values": [x.name, x.area, x.weekly_hours, "Activa" if x.is_active else "Inactiva"]} for x in records]
+        data["stats"] = [{"label": "Materias", "value": records.count(), "icon": "fa-book"}, {"label": "Activas", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
+    elif module == "cursos":
+        records = Course.objects.select_related("director")
+        data["columns"] = ["Grado", "Grupo", "Director", "Jornada", "Año", "Estado"]
+        data["rows"] = [{"id": x.pk, "values": [x.get_grade_display(), x.group, x.director.get_full_name() if x.director else "Sin asignar", x.get_shift_display(), x.school_year, "Activo" if x.is_active else "Inactivo"]} for x in records]
+        data["stats"] = [{"label": "Cursos", "value": records.count(), "icon": "fa-school"}, {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
+    elif module == "salones":
+        records = Classroom.objects.all()
+        data["columns"] = ["Salón", "Capacidad", "Ubicación", "Estado"]
+        data["rows"] = [{"id": x.pk, "values": [x.name, x.capacity, x.location or "—", "Activo" if x.is_active else "Inactivo"]} for x in records]
+        data["stats"] = [{"label": "Salones", "value": records.count(), "icon": "fa-door-open"}, {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
+    elif module == "periodos":
+        records = AcademicPeriod.objects.all()
+        data["columns"] = ["Periodo", "Año", "Inicio", "Fin", "Estado"]
+        data["rows"] = [{"id": x.pk, "values": [x.name, x.school_year, x.start_date, x.end_date, "Activo" if x.is_active else "Inactivo"]} for x in records]
+        data["stats"] = [{"label": "Periodos", "value": records.count(), "icon": "fa-calendar"}, {"label": "Activos", "value": records.filter(is_active=True).count(), "icon": "fa-check-circle"}]
+    elif module == "asignaciones":
+        records = AcademicAssignment.objects.select_related("teacher", "subject", "course")
+        data["columns"] = ["Docente", "Materia", "Curso"]
+        data["rows"] = [{"id": x.pk, "values": [x.teacher.get_full_name(), x.subject.name, str(x.course)]} for x in records]
+        data["stats"] = [{"label": "Asignaciones", "value": records.count(), "icon": "fa-clipboard-list"}]
+    elif module == "horarios":
+        records = SchoolSchedule.objects.select_related("assignment__teacher", "assignment__subject", "assignment__course", "classroom")
+        data["columns"] = ["Curso", "Materia", "Docente", "Día", "Hora", "Salón"]
+        data["rows"] = [{"id": x.pk, "values": [str(x.assignment.course), x.assignment.subject.name, x.assignment.teacher.get_full_name(), x.get_weekday_display(), f"{x.start_time:%H:%M}–{x.end_time:%H:%M}", x.classroom.name]} for x in records]
+        data["stats"] = [{"label": "Clases programadas", "value": records.count(), "icon": "fa-calendar"}]
+    elif module == "matriculas":
+        records = Enrollment.objects.select_related("student", "course")
+        data["columns"] = ["Estudiante", "Curso", "Año", "Fecha", "Estado"]
+        data["rows"] = [{"id": x.pk, "values": [x.student.get_full_name(), str(x.course), x.school_year, x.enrolled_at, x.get_status_display()]} for x in records]
+        data["stats"] = [{"label": "Matrículas", "value": records.count(), "icon": "fa-users"}, {"label": "Activas", "value": records.filter(status="activa").count(), "icon": "fa-check-circle"}]
+    elif module == "acudientes":
+        records = GuardianLink.objects.select_related("guardian", "student")
+        data["columns"] = ["Acudiente", "Estudiante", "Parentesco"]
+        data["rows"] = [{"id": x.pk, "values": [x.guardian.get_full_name(), x.student.get_full_name(), x.relationship]} for x in records]
+        data["stats"] = [{"label": "Vínculos registrados", "value": records.count(), "icon": "fa-user-group"}]
+    elif module == "historial":
+        logs = ActivityLog.objects.all()
+
+        data["columns"] = ["Fecha", "Usuario", "Actividad"]
+
+        data["rows"] = [
+            {
+                "values": [
+                    log.created_at.strftime("%d/%m/%Y %H:%M"),
+                    log.actor_name,
+                    log.description,
+                ]
+            }
+            for log in logs
+        ]
+
+        data["stats"] = [
+            {
+                "label": "Movimientos",
+                "value": logs.count(),
+                "icon": "fa-clock-rotate-left",
+            },
+            {
+                "label": "Creaciones",
+                "value": logs.filter(action="create").count(),
+                "icon": "fa-plus-circle",
+            },
+            {
+                "label": "Ediciones",
+                "value": logs.filter(action="update").count(),
+                "icon": "fa-pen",
+            },
+            {
+                "label": "Eliminaciones",
+                "value": logs.filter(action="delete").count(),
+                "icon": "fa-trash",
+            },
+        ]
+
+        data["button"] = ""
+        data.pop("notice", None)
+    elif module == "reportes":
+        User = get_user_model()
+        data["stats"] = [{"label": "Estudiantes", "value": User.objects.filter(groups__name="Estudiante").distinct().count(), "icon": "fa-graduation-cap"},
+            {"label": "Docentes", "value": User.objects.filter(groups__name="Docente").distinct().count(), "icon": "fa-chalkboard-user"},
+            {"label": "Cursos", "value": Course.objects.count(), "icon": "fa-school"},
+            {"label": "Materias", "value": Subject.objects.count(), "icon": "fa-book"}]
+        data["columns"] = ["Indicador", "Cantidad"]
+        data["rows"] = [{"values": [item["label"], item["value"]]} for item in data["stats"]]
+        data["button"] = ""
+    context = {"module_key": module, "module": data}
+    return render(request, "dashboards/modules/rector/module.html", context)
+
+@role_required("rector")
+def rector_curso_crear(request):
+    if request.method == "POST":
+        form = CourseForm(request.POST)
+        if form.is_valid():
+            form.save()
+    return redirect("rector_cursos")
 
 
-@staff_member_required
+@role_required("rector")
+def rector_materia_crear(request):
+    if request.method == "POST":
+        form = SubjectForm(request.POST)
+        if form.is_valid():
+            form.save()
+    return redirect("rector_materias")
+
+
+@role_required("rector")
+def rector_registro_eliminar(request, module, pk):
+    models = {"materias": Subject, "cursos": Course, "salones": Classroom,
+        "periodos": AcademicPeriod, "asignaciones": AcademicAssignment,
+        "horarios": SchoolSchedule, "matriculas": Enrollment, "acudientes": GuardianLink}
+    if module == "usuarios":
+        if not request.user.has_perm("permissions.manage_users"):
+            raise PermissionDenied
+        models[module] = get_user_model()
+    model = models.get(module)
+    if model is None:
+        raise Http404("Módulo no encontrado")
+    if request.method == "POST":
+        record = get_object_or_404(model, pk=pk)
+        if module == "usuarios" and record.pk == request.user.pk:
+            messages.error(request, "No puedes eliminar tu propia cuenta.")
+        else:
+            try:
+                target_name = (
+                    record.get_full_name().strip() or record.get_username()
+                    if module == "usuarios"
+                    else str(record)
+                )
+
+                record.delete()
+
+                _log_rector_activity(
+                    request,
+                    "delete",
+                    module,
+                    f"Eliminó el registro: {target_name}",
+                )
+
+                messages.success(request, "Registro eliminado correctamente.")
+
+            except ProtectedError:
+                messages.error(request, "No se puede eliminar porque hay registros relacionados.")
+    return redirect(f"rector_{module}")
+
+
+@role_required("rector")
+def rector_usuario_toggle(request, pk):
+    if not request.user.has_perm("permissions.manage_users"):
+        raise PermissionDenied
+    User = get_user_model()
+    user = get_object_or_404(User, pk=pk)
+    if request.method == "POST":
+        if user.pk == request.user.pk:
+            messages.error(request, "No puedes cambiar el estado de tu propia cuenta.")
+        else:
+            user.is_active = not user.is_active
+            user.save(update_fields=["is_active"])
+
+            action = "activate" if user.is_active else "deactivate"
+            estado = "activada" if user.is_active else "desactivada"
+
+            _log_rector_activity(
+                request,
+                action,
+                "usuarios",
+                f"Cuenta de {user.get_full_name().strip() or user.get_username()} {estado}",
+            )
+
+            messages.success(request, f"Cuenta {estado} correctamente.")
+    return redirect("rector_usuarios")
+
+# ==========================================
+# MÓDULOS DEL RECTOR
+# ==========================================
+
 @role_required("rector")
 def rector_usuarios(request):
-    if not (
-        request.user.is_superuser
-        or request.user.has_perm("auth.view_user")
-        or request.user.has_perm("auth.change_user")
-    ):
-        raise PermissionDenied
-    return redirect("admin:auth_user_changelist")
+    return rector_module(request, "usuarios")
 
 
 def rector_materias(request):
@@ -862,4 +1179,3 @@ def configuracion(request):
         "dashboard_url": f"/dashboard/{role}/",
         "dashboard_role": ROLE_GROUP_NAMES[role],
     })
-

@@ -1,7 +1,15 @@
-from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
-from django.test import TestCase
+from io import StringIO
 
+from datetime import date
+from io import StringIO
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
+from django.core.management import call_command
+from django.test import TestCase
+from django.urls import reverse
+
+from .models import Course, Enrollment, UserProfile
 from .roles import ROLE_GROUP_NAMES
 
 
@@ -116,16 +124,25 @@ class AuthenticationTests(TestCase):
         self.assertContains(response, "/dashboard/docente/notas/")
         self.assertNotContains(response, "/dashboard/estudiante/notas/")
 
-    def test_rector_user_management_link_is_admin_only(self):
+    def test_rector_with_permission_can_see_user_management_link(self):
+        call_command("create_roles", stdout=StringIO())
         self.assign_role("rector")
         self.client.force_login(self.user)
 
         response = self.client.get("/dashboard/rector/")
 
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, "/dashboard/rector/usuarios/")
+        self.assertContains(response, "/dashboard/rector/usuarios/")
 
     def test_staff_without_user_admin_permission_cannot_open_user_management(self):
+        call_command("create_roles", stdout=StringIO())
+        rector_group = Group.objects.get(name=ROLE_GROUP_NAMES["rector"])
+        rector_group.permissions.remove(
+            Permission.objects.get(
+                codename="manage_users",
+                content_type__app_label="permissions",
+            )
+        )
         self.assign_role("rector")
         self.user.is_staff = True
         self.user.save(update_fields=["is_staff"])
@@ -197,13 +214,9 @@ class AuthenticationTests(TestCase):
 
         response = self.client.get("/dashboard/rector/usuarios/")
 
-        self.assertRedirects(
-            response,
-            "/admin/login/?next=/dashboard/rector/usuarios/",
-            fetch_redirect_response=False,
-        )
+        self.assertEqual(response.status_code, 403)
 
-    def test_admin_user_management_opens_django_admin(self):
+    def test_admin_user_management_stays_inside_sidino(self):
         admin = get_user_model().objects.create_superuser(
             username="sidino-superuser",
             password="Another-secure-test-password-2026",
@@ -213,8 +226,169 @@ class AuthenticationTests(TestCase):
 
         response = self.client.get("/dashboard/rector/usuarios/")
 
-        self.assertRedirects(
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(
             response,
-            "/admin/auth/user/",
-            fetch_redirect_response=False,
+            "dashboards/modules/rector/module.html",
         )
+
+
+class RectorUserManagementTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("create_roles", stdout=StringIO())
+        User = get_user_model()
+        cls.rector = User.objects.create_user(
+            username="rector_crud_test",
+            password="Test-Password-2026!",
+        )
+        cls.rector.groups.add(
+            Group.objects.get(name=ROLE_GROUP_NAMES["rector"])
+        )
+        cls.target = User.objects.create_user(
+            username="usuario_crud_test",
+            password="Old-Password-2026!",
+            first_name="Usuario",
+            last_name="Prueba",
+            email="usuario.crud@example.test",
+        )
+        cls.target.groups.add(
+            Group.objects.get(name=ROLE_GROUP_NAMES["docente"])
+        )
+        UserProfile.objects.create(
+            user=cls.target,
+            document="DOC-CRUD-01",
+            phone="3000000000",
+        )
+
+    def setUp(self):
+        self.client.force_login(self.rector)
+
+    def user_data(self, **overrides):
+        data = {
+            "first_name": "Nuevo",
+            "last_name": "Usuario",
+            "username": "nuevo_crud_test",
+            "email": "nuevo.crud@example.test",
+            "document": "DOC-CRUD-02",
+            "phone": "3110000000",
+            "role": "estudiante",
+            "is_active": "on",
+            "password1": "SIDINO-Secure-Password-2047!",
+            "password2": "SIDINO-Secure-Password-2047!",
+        }
+        data.update(overrides)
+        return data
+
+    def test_user_form_uses_the_six_defined_roles_as_a_select(self):
+        response = self.client.get(reverse("rector_usuarios"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<select name="role"', html=False)
+        for role_name in ROLE_GROUP_NAMES.values():
+            self.assertContains(response, role_name)
+
+    def test_create_user_hashes_password_and_assigns_role(self):
+        response = self.client.post(
+            reverse("rector_usuarios"),
+            self.user_data(),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        user = get_user_model().objects.get(username="nuevo_crud_test")
+        self.assertTrue(user.check_password("SIDINO-Secure-Password-2047!"))
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.groups.filter(name="Estudiante").exists())
+        self.assertEqual(user.institutional_profile.document, "DOC-CRUD-02")
+
+    def test_duplicate_username_is_rejected(self):
+        response = self.client.post(
+            reverse("rector_usuarios"),
+            self.user_data(username=self.target.username),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "nombre de usuario ya existe")
+
+    def test_edit_changes_role_without_replacing_blank_password(self):
+        old_password_hash = self.target.password
+        response = self.client.post(
+            reverse("rector_usuarios"),
+            self.user_data(
+                object_id=self.target.pk,
+                username=self.target.username,
+                email=self.target.email,
+                document="DOC-CRUD-01",
+                role="coordinador",
+                password1="",
+                password2="",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.target.refresh_from_db()
+        self.assertEqual(self.target.password, old_password_hash)
+        self.assertTrue(self.target.groups.filter(name="Coordinador").exists())
+        self.assertFalse(self.target.groups.filter(name="Docente").exists())
+
+    def test_user_can_be_deactivated_and_reactivated(self):
+        url = reverse("rector_usuario_toggle", args=[self.target.pk])
+        self.client.post(url)
+        self.target.refresh_from_db()
+        self.assertFalse(self.target.is_active)
+
+        self.client.post(url)
+        self.target.refresh_from_db()
+        self.assertTrue(self.target.is_active)
+
+    def test_rector_cannot_delete_own_account(self):
+        response = self.client.post(
+            reverse(
+                "rector_registro_eliminar",
+                kwargs={"module": "usuarios", "pk": self.rector.pk},
+            )
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(get_user_model().objects.filter(pk=self.rector.pk).exists())
+
+    def test_enrolled_student_cannot_be_deleted(self):
+        course = Course.objects.create(
+            grade=6,
+            group="A",
+            shift="mañana",
+            school_year=2026,
+        )
+        student = get_user_model().objects.create_user(
+            username="estudiante_protegido",
+            password="Test-Password-2026!",
+        )
+        student.groups.add(Group.objects.get(name=ROLE_GROUP_NAMES["estudiante"]))
+        Enrollment.objects.create(
+            student=student,
+            course=course,
+            school_year=2026,
+            enrolled_at=date(2026, 1, 20),
+        )
+
+        self.client.post(
+            reverse(
+                "rector_registro_eliminar",
+                kwargs={"module": "usuarios", "pk": student.pk},
+            )
+        )
+
+        self.assertTrue(get_user_model().objects.filter(pk=student.pk).exists())
+
+    def test_non_rector_cannot_manage_users(self):
+        teacher = get_user_model().objects.create_user(
+            username="docente_sin_permiso",
+            password="Test-Password-2026!",
+        )
+        teacher.groups.add(Group.objects.get(name=ROLE_GROUP_NAMES["docente"]))
+        self.client.force_login(teacher)
+
+        response = self.client.get(reverse("rector_usuarios"))
+
+        self.assertEqual(response.status_code, 403)
+
