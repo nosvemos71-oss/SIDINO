@@ -1,16 +1,23 @@
 
 from django.urls import path
 from . import views
+from . import docente_views
+from . import acudiente_views
+
 
 urlpatterns = [
-    # Dashboard principal
+    # ======================================
+    # DASHBOARD PRINCIPAL
+    # ======================================
     path("inicio/", views.dashboard, name="dashboard"),
 
-    # Dashboards de roles
+    # ======================================
+    # DASHBOARDS DE ROLES
+    # ======================================
     path(
-    "dashboard/rector/",
-    views.dashboard_rector,
-    name="dashboard_rector",
+        "dashboard/rector/",
+        views.dashboard_rector,
+        name="dashboard_rector",
     ),
     path(
         "dashboard/administrativo/",
@@ -38,32 +45,38 @@ urlpatterns = [
         name="dashboard_acudiente",
     ),
 
-    # Módulos del Rector
+    # ======================================
+    # RECTOR
+    # ======================================
     path(
-       "dashboard/rector/usuarios/",
+        "dashboard/rector/usuarios/",
         views.rector_usuarios,
         name="rector_usuarios",
     ),
-    path("dashboard/rector/usuarios/<int:pk>/cambiar-estado/", views.rector_usuario_toggle, name="rector_usuario_toggle"),
-
+    path(
+        "dashboard/rector/usuarios/<int:pk>/cambiar-estado/",
+        views.rector_usuario_toggle,
+        name="rector_usuario_toggle",
+    ),
     path(
         "dashboard/rector/materias/",
         views.rector_materias,
         name="rector_materias",
     ),
     path(
-    "dashboard/rector/materias/crear/",
-    views.rector_materia_crear,
-    name="rector_materia_crear",
+        "dashboard/rector/materias/crear/",
+        views.rector_materia_crear,
+        name="rector_materia_crear",
     ),
-    path("dashboard/rector/cursos/crear/", views.rector_curso_crear,
-         name="rector_curso_crear"
-    ),
-    path("dashboard/rector/<str:module>/<int:pk>/eliminar/", views.rector_registro_eliminar, name="rector_registro_eliminar"),
     path(
         "dashboard/rector/cursos/",
         views.rector_cursos,
         name="rector_cursos",
+    ),
+    path(
+        "dashboard/rector/cursos/crear/",
+        views.rector_curso_crear,
+        name="rector_curso_crear",
     ),
     path(
         "dashboard/rector/salones/",
@@ -105,115 +118,176 @@ urlpatterns = [
         views.rector_reportes,
         name="rector_reportes",
     ),
+    path(
+        "dashboard/rector/<str:module>/<int:pk>/eliminar/",
+        views.rector_registro_eliminar,
+        name="rector_registro_eliminar",
+    ),
 
-# ADMINISTRATIVO
-path(
-    "dashboard/administrativo/estudiantes/",
-    views.panel_module,
-    {"role": "administrativo", "module": "estudiantes"},
-    name="administrativo_estudiantes",
-),
-path(
-    "dashboard/administrativo/boletines/",
-    views.panel_module,
-    {"role": "administrativo", "module": "boletines"},
-    name="administrativo_boletines",
-),
-path(
-    "dashboard/administrativo/historial/",
-    views.panel_module,
-    {"role": "administrativo", "module": "historial"},
-    name="administrativo_historial",
-),
+    # ======================================
+    # ADMINISTRATIVO
+    # ======================================
+    path(
+        "dashboard/administrativo/estudiantes/",
+        views.panel_module,
+        {"role": "administrativo", "module": "estudiantes"},
+        name="administrativo_estudiantes",
+    ),
+    path(
+        "dashboard/administrativo/boletines/",
+        views.panel_module,
+        {"role": "administrativo", "module": "boletines"},
+        name="administrativo_boletines",
+    ),
+    path(
+        "dashboard/administrativo/historial/",
+        views.panel_module,
+        {"role": "administrativo", "module": "historial"},
+        name="administrativo_historial",
+    ),
 
-# COORDINADOR
-path(
-    "dashboard/coordinador/observaciones/",
-    views.panel_module,
-    {"role": "coordinador", "module": "observaciones"},
-    name="coordinador_observaciones",
-),
-path(
-    "dashboard/coordinador/citaciones/",
-    views.panel_module,
-    {"role": "coordinador", "module": "citaciones"},
-    name="coordinador_citaciones",
-),
-path(
-    "dashboard/coordinador/docentes/",
-    views.panel_module,
-    {"role": "coordinador", "module": "docentes"},
-    name="coordinador_docentes",
-),
-path(
-    "dashboard/coordinador/reportes/",
-    views.panel_module,
-    {"role": "coordinador", "module": "reportes"},
-    name="coordinador_reportes",
-),
-path(
-    "dashboard/coordinador/historial/",
-    views.panel_module,
-    {"role": "coordinador", "module": "historial"},
-    name="coordinador_historial",
-),
+    # ======================================
+    # COORDINADOR
+    # ======================================
+    path(
+        "dashboard/coordinador/observaciones/",
+        views.panel_module,
+        {"role": "coordinador", "module": "observaciones"},
+        name="coordinador_observaciones",
+    ),
+    path(
+        "dashboard/coordinador/citaciones/",
+        views.panel_module,
+        {"role": "coordinador", "module": "citaciones"},
+        name="coordinador_citaciones",
+    ),
+    path(
+        "dashboard/coordinador/docentes/",
+        views.panel_module,
+        {"role": "coordinador", "module": "docentes"},
+        name="coordinador_docentes",
+    ),
+    path(
+        "dashboard/coordinador/reportes/",
+        views.panel_module,
+        {"role": "coordinador", "module": "reportes"},
+        name="coordinador_reportes",
+    ),
+    path(
+        "dashboard/coordinador/historial/",
+        views.panel_module,
+        {"role": "coordinador", "module": "historial"},
+        name="coordinador_historial",
+    ),
 
-# ======================================
-# DOCENTE
-# ======================================
-path("dashboard/docente/clases/", views.panel_module,
-     {"role": "docente", "module": "clases"}, name="docente_clases"),
+    # ======================================
+    # DOCENTE
+    # ======================================
+    path(
+        "dashboard/docente/clases/",
+        views.docente_clases,
+        name="docente_clases",
+    ),
+    path(
+        "dashboard/docente/notas/",
+        docente_views.docente_notas,
+        name="docente_notas",
+    ),
+    path(
+        "dashboard/docente/notas/plantilla-csv/",
+        docente_views.docente_plantilla_notas_csv,
+        name="docente_plantilla_notas_csv",
+    ),
+    path(
+        "dashboard/docente/citaciones/",
+        docente_views.docente_citaciones,
+        name="docente_citaciones",
+    ),
+    path(
+        "dashboard/docente/observaciones/",
+        docente_views.docente_observaciones,
+        name="docente_observaciones",
+    ),
+    path(
+        "dashboard/docente/contenido/",
+        docente_views.docente_contenido,
+        name="docente_contenido",
+    ),
+    path(
+        "dashboard/docente/historial/",
+        docente_views.docente_historial,
+        name="docente_historial",
+    ),
 
-path("dashboard/docente/notas/", views.panel_module,
-     {"role": "docente", "module": "notas"}, name="docente_notas"),
+    # ======================================
+    # ESTUDIANTE
+    # ======================================
+    path(
+        "dashboard/estudiante/notas/",
+        views.panel_module,
+        {"role": "estudiante", "module": "notas"},
+        name="estudiante_notas",
+    ),
+    path(
+        "dashboard/estudiante/horarios/",
+        views.panel_module,
+        {"role": "estudiante", "module": "horarios"},
+        name="estudiante_horarios",
+    ),
+    path(
+        "dashboard/estudiante/boletines/",
+        views.panel_module,
+        {"role": "estudiante", "module": "boletines"},
+        name="estudiante_boletines",
+    ),
+    path(
+        "dashboard/estudiante/observaciones/",
+        views.panel_module,
+        {"role": "estudiante", "module": "observaciones"},
+        name="estudiante_observaciones",
+    ),
+    path(
+        "dashboard/estudiante/historial/",
+        views.panel_module,
+        {"role": "estudiante", "module": "historial"},
+        name="estudiante_historial",
+    ),
 
-path("dashboard/docente/observaciones/", views.panel_module,
-     {"role": "docente", "module": "observaciones"}, name="docente_observaciones"),
+    # ======================================
+    # ACUDIENTE
+    # ======================================
+    path(
+        "dashboard/acudiente/notas/",
+        acudiente_views.acudiente_notas,
+        name="acudiente_notas",
+    ),
+    path(
+        "dashboard/acudiente/observaciones/",
+        acudiente_views.acudiente_observaciones,
+        name="acudiente_observaciones",
+    ),
+    path(
+        "dashboard/acudiente/citaciones/",
+        acudiente_views.acudiente_citaciones,
+        name="acudiente_citaciones",
+    ),
+    path(
+        "dashboard/acudiente/boletines/",
+        acudiente_views.acudiente_boletines,
+        name="acudiente_boletines",
+    ),
+    path(
+        "dashboard/acudiente/boletines/<int:boletin_id>/descargar/",
+        acudiente_views.acudiente_descargar_boletin,
+        name="acudiente_descargar_boletin",
+    ),
 
-path("dashboard/docente/contenido/", views.panel_module,
-     {"role": "docente", "module": "contenido"}, name="docente_contenido"),
-
-path("dashboard/docente/historial/", views.panel_module,
-     {"role": "docente", "module": "historial"}, name="docente_historial"),
-
-
-# ======================================
-# ESTUDIANTE
-# ======================================
-path("dashboard/estudiante/notas/", views.panel_module,
-     {"role": "estudiante", "module": "notas"}, name="estudiante_notas"),
-
-path("dashboard/estudiante/horarios/", views.panel_module,
-     {"role": "estudiante", "module": "horarios"}, name="estudiante_horarios"),
-
-path("dashboard/estudiante/boletines/", views.panel_module,
-     {"role": "estudiante", "module": "boletines"}, name="estudiante_boletines"),
-
-path("dashboard/estudiante/observaciones/", views.panel_module,
-     {"role": "estudiante", "module": "observaciones"}, name="estudiante_observaciones"),
-
-path("dashboard/estudiante/historial/", views.panel_module,
-     {"role": "estudiante", "module": "historial"}, name="estudiante_historial"),
-
-
-# ======================================
-# ACUDIENTE
-# ======================================
-path("dashboard/acudiente/notas/", views.panel_module,
-     {"role": "acudiente", "module": "notas"}, name="acudiente_notas"),
-
-path("dashboard/acudiente/observaciones/", views.panel_module,
-     {"role": "acudiente", "module": "observaciones"}, name="acudiente_observaciones"),
-
-path("dashboard/acudiente/citaciones/", views.panel_module,
-     {"role": "acudiente", "module": "citaciones"}, name="acudiente_citaciones"),
-
-path("dashboard/acudiente/boletines/", views.panel_module,
-     {"role": "acudiente", "module": "boletines"}, name="acudiente_boletines"),
-
-path(
-    "dashboard/configuracion/",
-    views.configuracion,
-    name="configuracion",
-),
+    # ======================================
+    # CONFIGURACIÓN
+    # ======================================
+    path(
+        "dashboard/configuracion/",
+        views.configuracion,
+        name="configuracion",
+    ),
 ]

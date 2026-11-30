@@ -1,0 +1,29 @@
+{% extends 'layouts/dashboard_base.html' %}
+{% load static %}
+{% block user_name %}{{ request.user.get_full_name|default:request.user.username }}{% endblock %}
+{% block user_role %}Docente{% endblock %}
+{% block avatar %}DO{% endblock %}
+{% block topbar_name %}{{ request.user.get_full_name|default:request.user.username }}{% endblock %}
+{% block topbar_role %}Docente{% endblock %}
+{% block topbar_avatar %}DO{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboards/docente.css' %}">
+<style>
+.teacher-crud{display:grid;gap:20px}.teacher-panel{background:var(--card-bg,#fff);border:1px solid var(--border-color,#e5e7eb);border-radius:14px;padding:20px;min-width:0}.teacher-panel h2,.teacher-panel h3{margin-top:0}.teacher-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:13px;align-items:end}.teacher-form label{display:grid;gap:6px;font-weight:600;font-size:.9rem}.teacher-form input,.teacher-form select,.teacher-form textarea{width:100%;padding:10px;border:1px solid var(--border-color,#cbd5e1);border-radius:8px;background:var(--input-bg,#fff);color:inherit;font:inherit}.teacher-form textarea{min-height:90px}.teacher-button{border:0;border-radius:8px;padding:10px 15px;cursor:pointer;font-weight:600;background:#2457a7;color:#fff}.teacher-button.danger{background:#b42318}.teacher-button.secondary{background:#64748b}.teacher-table-wrap{overflow-x:auto}.teacher-table{width:100%;border-collapse:collapse;min-width:720px}.teacher-table th,.teacher-table td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--border-color,#e5e7eb);vertical-align:top}.teacher-table th{font-size:.84rem}.teacher-actions{display:flex;gap:7px;flex-wrap:wrap}.teacher-actions form{display:inline}.teacher-muted{color:var(--text-secondary,#64748b)}.teacher-alert{padding:12px 15px;border-radius:9px;background:#fff4e5;color:#854d0e}.teacher-success{padding:10px 14px;background:#ecfdf3;color:#166534;border-radius:8px}.teacher-error{padding:10px 14px;background:#fef2f2;color:#991b1b;border-radius:8px}.teacher-toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.teacher-toolbar h2{margin:0}.teacher-inline{display:grid;gap:8px;min-width:210px}.teacher-inline input,.teacher-inline select,.teacher-inline textarea{padding:8px;border:1px solid var(--border-color,#cbd5e1);border-radius:7px;max-width:100%}details summary{cursor:pointer;color:#2457a7;font-weight:600}.teacher-file{overflow-wrap:anywhere}
+</style>
+{% endblock %}
+{% block navigation %}
+<a href="/dashboard/docente/" class="nav-link"><i class="fa-solid fa-house"></i><span>Inicio</span></a>
+<a href="{% url 'docente_clases' %}" class="nav-link"><i class="fa-solid fa-chalkboard"></i><span>Mis clases</span></a>
+<a href="{% url 'docente_notas' %}" class="nav-link {% if request.resolver_match.url_name == 'docente_notas' %}active{% endif %}"><i class="fa-solid fa-clipboard-list"></i><span>Notas</span></a>
+<a href="{% url 'docente_citaciones' %}" class="nav-link {% if request.resolver_match.url_name == 'docente_citaciones' %}active{% endif %}"><i class="fa-solid fa-envelope"></i><span>Citaciones</span></a>
+<a href="{% url 'docente_observaciones' %}" class="nav-link {% if request.resolver_match.url_name == 'docente_observaciones' %}active{% endif %}"><i class="fa-solid fa-comment-dots"></i><span>Observaciones</span></a>
+<a href="{% url 'docente_contenido' %}" class="nav-link {% if request.resolver_match.url_name == 'docente_contenido' %}active{% endif %}"><i class="fa-solid fa-book-open"></i><span>Contenido</span></a>
+<a href="{% url 'docente_historial' %}" class="nav-link {% if request.resolver_match.url_name == 'docente_historial' %}active{% endif %}"><i class="fa-solid fa-clock-rotate-left"></i><span>Historial</span></a>
+{% endblock %}
+{% block content %}
+<div class="teacher-crud">
+{% if messages %}{% for message in messages %}<div class="{% if message.tags == 'error' %}teacher-error{% else %}teacher-success{% endif %}">{{ message }}</div>{% endfor %}{% endif %}
+{% if error_vinculo %}<div class="teacher-alert">Tu cuenta no está vinculada a un registro de la tabla institucional <strong>usuario</strong>. Verifica que el correo de Django coincida con el correo institucional.</div>{% else %}{% block teacher_content %}{% endblock %}{% endif %}
+</div>
+{% endblock %}
