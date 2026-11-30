@@ -124,8 +124,81 @@ class AuthenticationTests(TestCase):
         self.assertContains(response, "/dashboard/docente/notas/")
         self.assertNotContains(response, "/dashboard/estudiante/notas/")
 
+<<<<<<< HEAD
+    def test_coordinator_observation_actions_open_observations_module(self):
+        self.assign_role("coordinador")
+        self.client.force_login(self.user)
+
+        response = self.client.get("/dashboard/coordinador/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            'href="/dashboard/coordinador/observaciones/"',
+            count=4,
+        )
+
+    def test_guardian_dashboard_actions_open_their_modules(self):
+        self.assign_role("acudiente")
+        self.client.force_login(self.user)
+
+        response = self.client.get("/dashboard/acudiente/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            'href="/dashboard/acudiente/notas/"',
+            count=4,
+        )
+        self.assertContains(
+            response,
+            'href="/dashboard/acudiente/citaciones/"',
+            count=3,
+        )
+        self.assertContains(
+            response,
+            'href="/dashboard/acudiente/observaciones/"',
+            count=3,
+        )
+        for path in (
+            "/dashboard/acudiente/notas/",
+            "/dashboard/acudiente/citaciones/",
+            "/dashboard/acudiente/observaciones/",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_student_notes_and_observation_actions_open_modules(self):
+        self.assign_role("estudiante")
+        self.client.force_login(self.user)
+
+        response = self.client.get("/dashboard/estudiante/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            'href="/dashboard/estudiante/notas/"',
+            count=4,
+        )
+        self.assertEqual(
+            self.client.get("/dashboard/estudiante/notas/").status_code,
+            200,
+        )
+        self.assertContains(
+            response,
+            'href="/dashboard/estudiante/observaciones/"',
+            count=3,
+        )
+        self.assertEqual(
+            self.client.get("/dashboard/estudiante/observaciones/").status_code,
+            200,
+        )
+
+    def test_rector_user_management_link_is_admin_only(self):
+=======
     def test_rector_with_permission_can_see_user_management_link(self):
         call_command("create_roles", stdout=StringIO())
+>>>>>>> 7d68a884326e7d16be27399e113cec92b3e90521
         self.assign_role("rector")
         self.client.force_login(self.user)
 
@@ -191,12 +264,49 @@ class AuthenticationTests(TestCase):
         self.assertContains(response, "/dashboard/acudiente/")
         self.assertNotContains(response, "/dashboard/docente/")
 
-    def test_unassigned_superuser_is_sent_to_admin(self):
+    def test_unassigned_superuser_is_sent_to_custom_admin_dashboard(self):
         admin = get_user_model().objects.create_superuser(
             username="unassigned-admin",
             password="Another-secure-test-password-2026",
         )
         self.client.force_login(admin)
+
+        self.assertRedirects(
+            self.client.get("/inicio/"),
+            "/dashboard/admin/",
+            fetch_redirect_response=False,
+        )
+
+    def test_superuser_can_open_custom_admin_dashboard(self):
+        admin = get_user_model().objects.create_superuser(
+            username="dashboard-admin",
+            password="Another-secure-test-password-2026",
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get("/dashboard/admin/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Panel de administración")
+        self.assertContains(response, "/admin/")
+
+    def test_staff_without_superuser_status_cannot_open_admin_dashboard(self):
+        staff_user = get_user_model().objects.create_user(
+            username="staff-user",
+            password="Another-secure-test-password-2026",
+            is_staff=True,
+        )
+        self.client.force_login(staff_user)
+
+        self.assertEqual(self.client.get("/dashboard/admin/").status_code, 403)
+
+    def test_staff_without_role_still_opens_django_admin(self):
+        staff_user = get_user_model().objects.create_user(
+            username="staff-without-role",
+            password="Another-secure-test-password-2026",
+            is_staff=True,
+        )
+        self.client.force_login(staff_user)
 
         self.assertRedirects(
             self.client.get("/inicio/"),
