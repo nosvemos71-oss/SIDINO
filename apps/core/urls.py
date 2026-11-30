@@ -40,15 +40,26 @@ urlpatterns = [
 
     # Módulos del Rector
     path(
-        "dashboard/rector/usuarios/",
+       "dashboard/rector/usuarios/",
         views.rector_usuarios,
         name="rector_usuarios",
     ),
+    path("dashboard/rector/usuarios/<int:pk>/cambiar-estado/", views.rector_usuario_toggle, name="rector_usuario_toggle"),
+
     path(
         "dashboard/rector/materias/",
         views.rector_materias,
         name="rector_materias",
     ),
+    path(
+    "dashboard/rector/materias/crear/",
+    views.rector_materia_crear,
+    name="rector_materia_crear",
+    ),
+    path("dashboard/rector/cursos/crear/", views.rector_curso_crear,
+         name="rector_curso_crear"
+    ),
+    path("dashboard/rector/<str:module>/<int:pk>/eliminar/", views.rector_registro_eliminar, name="rector_registro_eliminar"),
     path(
         "dashboard/rector/cursos/",
         views.rector_cursos,

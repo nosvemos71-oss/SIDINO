@@ -6,9 +6,9 @@
 <link rel="stylesheet" href="{% static 'css/dashboards/rector_modules.css' %}">
 {% endblock %}
 
-{% block avatar %}CR{% endblock %}
-{% block user_name %}Carol Trujillo{% endblock %}
-{% block user_role %}Rectora{% endblock %}
+{% block avatar %}{{ user_initials }}{% endblock %}
+{% block user_name %}{{ display_name }}{% endblock %}
+{% block user_role %}{{ display_role }}{% endblock %}
 
 {% block navigation %}
 <a href="/inicio/" class="nav-link">
@@ -16,7 +16,7 @@
     <span>Inicio</span>
 </a>
 
-{% if request.user.is_superuser or perms.auth.view_user or perms.auth.change_user %}
+{% if request.user.is_superuser or perms.permissions.manage_users %}
 <a href="/dashboard/rector/usuarios/" class="nav-link {% if module_key == 'usuarios' %}active{% endif %}">
     <i class="fa-solid fa-users"></i>
     <span>Usuarios</span>
@@ -90,9 +90,9 @@
 </form>
 {% endblock %}
 
-{% block topbar_avatar %}CR{% endblock %}
-{% block topbar_name %}Carol Trujillo{% endblock %}
-{% block topbar_role %}Rectora{% endblock %}
+{% block topbar_avatar %}{{ user_initials }}{% endblock %}
+{% block topbar_name %}{{ display_name }}{% endblock %}
+{% block topbar_role %}{{ display_role }}{% endblock %}
 
 {% block breadcrumb %}
 Inicio / Rector / {{ module.title }}
@@ -104,6 +104,10 @@ Inicio / Rector / {{ module.title }}
 
 {% block content %}
 <div class="rector-module" data-module="{{ module_key }}">
+
+    {% if messages %}
+    {% for message in messages %}<p class="module-notice">{{ message }}</p>{% endfor %}
+    {% endif %}
 
     <!-- ENCABEZADO -->
     <section class="module-heading">
@@ -189,16 +193,18 @@ Inicio / Rector / {{ module.title }}
                         {% for column in module.columns %}
                         <th>{{ column }}</th>
                         {% endfor %}
-                        <th>Acciones</th>
+                       {% if module_key != 'historial' %}
+                       <th>Acciones</th>
+                      {% endif %}
                     </tr>
                 </thead>
 
                 <tbody>
                     {% for row in module.rows %}
                     <tr>
-                        {% for value in row %}
+                        {% for value in row.values %}
                         <td>
-                            {% if forloop.last %}
+                            {% if forloop.last and module_key != 'historial' %}
                                 <span class="module-status
                                     {% if value == 'Activo' or value == 'Activa' or value == 'Disponible' or value == 'Matriculado' or value == 'Finalizado' or value == 'Registrado' %}
                                         status-success
@@ -216,23 +222,29 @@ Inicio / Rector / {{ module.title }}
                             {% endif %}
                         </td>
                         {% endfor %}
-
+                    {% if module_key != 'historial' %}
                         <td>
                             <div class="module-row-actions">
-                                <button class="row-action view-action" title="Visualizar">
-                                    <i class="fa-solid fa-eye"></i>
-                                </button>
-
-                                <button class="row-action edit-action" title="Editar">
-                                    <i class="fa-solid fa-pen"></i>
-                                </button>
-
-                                <button class="row-action delete-action" title="Eliminar">
-                                    <i class="fa-solid fa-trash"></i>
-                                </button>
+                                {% if row.id and module.form %}
+                                <a class="row-action edit-action" title="Editar" href="?edit={{ row.id }}"><i class="fa-solid fa-pen"></i></a>
+                                {% if module_key == 'usuarios' and not row.is_self %}
+                                <form method="post" action="{% url 'rector_usuario_toggle' row.id %}" class="inline-delete-form">
+                                    {% csrf_token %}
+                                    <button class="row-action" title="{% if row.is_active %}Desactivar{% else %}Activar{% endif %}" type="submit">
+                                        <i class="fa-solid {% if row.is_active %}fa-user-slash{% else %}fa-user-check{% endif %}"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                                {% if module_key != 'usuarios' or not row.is_self %}
+                                <form method="post" action="{% url 'rector_registro_eliminar' module_key row.id %}" class="inline-delete-form" onsubmit="return confirm('¿Deseas eliminar este registro?');">
+                                    {% csrf_token %}<button class="row-action delete-action" title="Eliminar" type="submit"><i class="fa-solid fa-trash"></i></button>
+                                </form>
+                                {% endif %}
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
+                    {% endif %}
                     {% empty %}
                     <tr>
                         <td colspan="20" class="module-empty">
@@ -253,6 +265,7 @@ Inicio / Rector / {{ module.title }}
 
     </section>
 
+
     <!-- MODAL DE FORMULARIO -->
     <div class="module-modal" id="moduleModal">
 
@@ -260,45 +273,40 @@ Inicio / Rector / {{ module.title }}
 
             <div class="module-modal-header">
                 <div>
-                    <h2 id="modalTitle">Nuevo registro</h2>
+                    <h2 id="modalTitle">{% if module.editing %}Editar{% if module_key == 'usuarios' %} usuario{% else %} registro{% endif %}{% else %}Nuevo{% if module_key == 'usuarios' %} usuario{% else %} registro{% endif %}{% endif %}</h2>
                     <p>Completa la información del formulario.</p>
                 </div>
 
-                <button class="modal-close" id="closeModuleForm">
+                <button type="button" class="modal-close" id="closeModuleForm">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
 
-            <form id="moduleForm">
-
+                        {% if module.form %}
+            <form id="moduleForm" method="post" action="{{ request.path }}">
+                {% csrf_token %}
+                {% if module.editing %}<input type="hidden" name="object_id" value="{{ module.form.instance.pk }}">{% endif %}
+                {% if module.form.non_field_errors %}<div class="module-form-errors">{{ module.form.non_field_errors }}</div>{% endif %}
                 <div class="module-form-grid">
-                    {% for field in module.fields %}
+                    {% for field in module.form %}
                     <div class="module-form-group">
-                        <label>{{ field }}</label>
-                        <input
-                            type="text"
-                            name="field_{{ forloop.counter }}"
-                            placeholder="Ingrese {{ field|lower }}"
-                        >
+                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% for error in field.errors %}<span class="module-field-error">{{ error }}</span>{% endfor %}
                     </div>
                     {% endfor %}
                 </div>
-
                 <div class="module-form-actions">
-                    <button type="button" class="module-secondary-btn" id="cancelModuleForm">
-                        Cancelar
-                    </button>
-
-                    <button type="submit" class="module-primary-btn">
-                        <i class="fa-solid fa-check"></i>
-                        Guardar
-                    </button>
+                    <button type="button" class="module-secondary-btn" id="cancelModuleForm">Cancelar</button>
+                    <button type="submit" class="module-primary-btn"><i class="fa-solid fa-check"></i> Guardar</button>
                 </div>
-
             </form>
-
+            {% else %}
+            <p>Este módulo es de consulta.</p>
+            {% endif %}
         </div>
     </div>
+    {% if module.notice %}<p class="module-notice">{{ module.notice }}</p>{% endif %}
 
     <!-- MODAL DE VISUALIZACIÓN -->
     <div class="module-modal" id="viewModal">
