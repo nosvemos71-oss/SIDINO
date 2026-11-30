@@ -1,19 +1,16 @@
-"""Sincroniza únicamente usuarios nuevos de Django con la tabla institucional usuario."""
-
-import logging
+"""Provision academic identities for new accounts without using emails as authorization."""
 
 from django.contrib.auth import get_user_model
-from django.db import connections
+from django.contrib.auth.hashers import make_password
+from django.db import transaction
+from django.db.models.functions import Lower, Trim
 from django.db.models.signals import m2m_changed, post_save
 from django.dispatch import receiver
 
+from .academic_models import AcademicUser, PendingAcademicIdentity
 from .roles import get_active_role
 
-logger = logging.getLogger(__name__)
-User = get_user_model()
 
-# Los nombres de grupo son los definidos por SIDINO; los IDs corresponden
-# a los registros de la tabla `rol` del SQL entregado.
 ROLE_IDS = {
     "rector": 1,
     "coordinador": 2,
@@ -22,64 +19,58 @@ ROLE_IDS = {
     "estudiante": 5,
     "acudiente": 6,
 }
+User = get_user_model()
 
 
-def _sync_new_user(user, using="default"):
-    """Crea el registro legado si todavía no existe; nunca importa usuarios antiguos."""
-    if not user.pk or not user.email:
+def academic_id(user, role):
+    if not user.is_authenticated or not user.is_active:
+        return None
+    return AcademicUser.objects.filter(
+        django_user=user,
+        role_id=ROLE_IDS[role],
+    ).values_list("pk", flat=True).first()
+
+
+def _provision(user, using):
+    email = user.email.strip().lower()
+    role_id = ROLE_IDS.get(get_active_role(user))
+    if not email or len(email) > 120 or role_id is None:
         return
 
-    role = get_active_role(user)
-    role_id = ROLE_IDS.get(role)
-    if role_id is None:
-        # El usuario aún no tiene exactamente un grupo institucional.
-        return
-
-    nombre = user.get_full_name().strip() or user.get_username()
-    correo = user.email.strip().lower()
-    if not correo:
-        return
-
-    try:
-        with connections[using].cursor() as cursor:
-            cursor.execute(
-                "SELECT id_usuario FROM usuario WHERE correo = %s LIMIT 1",
-                [correo],
-            )
-            if cursor.fetchone():
-                # No actualizar ni sincronizar registros preexistentes.
-                return
-
-            cursor.execute(
-                """INSERT INTO usuario (nombre, correo, contrasena, id_rol)
-                   VALUES (%s, %s, %s, %s)""",
-                [nombre, correo, user.password, role_id],
-            )
-    except Exception:
-        # No ocultamos el error: queda registrado para diagnóstico, pero no
-        # impedimos que el administrador de Django cree la cuenta auth_user.
-        logger.exception(
-            "No fue posible crear el registro institucional para el usuario Django %s",
-            user.pk,
+    with transaction.atomic(using=using):
+        pending = PendingAcademicIdentity.objects.using(using).select_for_update().filter(
+            django_user=user,
+        ).first()
+        if pending is None:
+            return
+        users = AcademicUser.objects.using(using)
+        if users.alias(normalized_email=Lower(Trim("email"))).filter(normalized_email=email).exists():
+            return
+        users.create(
+            name=(user.get_full_name().strip() or user.get_username())[:120],
+            email=email,
+            password=make_password(None),
+            role_id=role_id,
+            django_user=user,
         )
+        pending.delete()
 
 
 @receiver(post_save, sender=User)
-def sync_user_after_save(sender, instance, created, using, **kwargs):
-    # Si ya tiene grupo (por ejemplo, creación desde código), se sincroniza.
-    # En el admin normalmente el grupo se asigna después y lo cubre m2m_changed.
-    if created or instance.groups.exists():
-        _sync_new_user(instance, using=using)
+def provision_user_after_save(sender, instance, created, raw, using, **kwargs):
+    if raw:
+        return
+    if created:
+        PendingAcademicIdentity.objects.using(using).create(django_user=instance)
+    _provision(instance, using)
 
 
 @receiver(m2m_changed, sender=User.groups.through)
-def sync_user_after_group_change(sender, instance, action, reverse, model, pk_set, using, **kwargs):
-    if reverse:
-        # La modificación se inició desde un Group; sincronizar cada usuario afectado.
-        if action == "post_add" and pk_set:
-            for user in User.objects.using(using).filter(pk__in=pk_set):
-                _sync_new_user(user, using=using)
+def provision_user_after_group_change(sender, instance, action, reverse, pk_set, using, **kwargs):
+    if action != "post_add":
         return
-
-    if action in {"post_add", "post_remove", "post_clear"}:
-        _sync_new_user(instance, using=using)
+    if reverse:
+        for user in User.objects.using(using).filter(pk__in=pk_set):
+            _provision(user, using)
+    else:
+        _provision(instance, using)

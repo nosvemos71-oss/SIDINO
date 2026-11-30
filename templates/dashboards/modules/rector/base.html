@@ -1,0 +1,83 @@
+{% extends "layouts/dashboard_base.html" %}
+
+{% block user_name %}{{ display_name }}{% endblock %}
+{% block user_role %}{{ display_role }}{% endblock %}
+{% block avatar %}{{ user_initials }}{% endblock %}
+
+{% block topbar_name %}{{ display_name }}{% endblock %}
+{% block topbar_role %}{{ display_role }}{% endblock %}
+{% block topbar_avatar %}{{ user_initials }}{% endblock %}
+
+{% block navigation %}
+
+<a href="{% url 'dashboard_rector' %}" class="nav-link{% if module_key == 'inicio' %} active{% endif %}"{% if module_key == 'inicio' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-house"></i>
+    <span>Inicio</span>
+</a>
+
+<span class="nav-section-title">GESTIÓN INSTITUCIONAL</span>
+
+{% if request.user.is_superuser or perms.permissions.manage_users %}
+<a href="{% url 'rector_usuarios' %}" class="nav-link{% if module_key == 'usuarios' %} active{% endif %}"{% if module_key == 'usuarios' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-users"></i>
+    <span>Gestión de usuarios</span>
+</a>
+{% endif %}
+
+<span class="nav-section-title">GESTIÓN ACADÉMICA</span>
+
+<a href="{% url 'rector_materias' %}" class="nav-link{% if module_key == 'materias' %} active{% endif %}"{% if module_key == 'materias' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-book"></i>
+    <span>Materias</span>
+</a>
+
+<a href="{% url 'rector_cursos' %}" class="nav-link{% if module_key == 'cursos' %} active{% endif %}"{% if module_key == 'cursos' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-school"></i>
+    <span>Cursos</span>
+</a>
+
+<a href="{% url 'rector_salones' %}" class="nav-link{% if module_key == 'salones' %} active{% endif %}"{% if module_key == 'salones' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-door-open"></i>
+    <span>Salones</span>
+</a>
+
+<a href="{% url 'rector_horarios' %}" class="nav-link{% if module_key == 'horarios' %} active{% endif %}"{% if module_key == 'horarios' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-clock"></i>
+    <span>Horarios</span>
+</a>
+
+<a href="{% url 'rector_periodos' %}" class="nav-link{% if module_key == 'periodos' %} active{% endif %}"{% if module_key == 'periodos' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-calendar-days"></i>
+    <span>Periodos</span>
+</a>
+
+<a href="{% url 'rector_asignaciones' %}" class="nav-link{% if module_key == 'asignaciones' %} active{% endif %}"{% if module_key == 'asignaciones' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-chalkboard-user"></i>
+    <span>Asignaciones</span>
+</a>
+
+<a href="{% url 'rector_matriculas' %}" class="nav-link{% if module_key == 'matriculas' %} active{% endif %}"{% if module_key == 'matriculas' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-clipboard-check"></i>
+    <span>Matrículas</span>
+</a>
+
+<a href="{% url 'rector_acudientes' %}" class="nav-link{% if module_key == 'acudientes' %} active{% endif %}"{% if module_key == 'acudientes' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-user-group"></i>
+    <span>Acudientes</span>
+</a>
+
+<span class="nav-section-title">INSTITUCIÓN</span>
+
+<a href="{% url 'rector_historial' %}" class="nav-link{% if module_key == 'historial' %} active{% endif %}"{% if module_key == 'historial' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-clock-rotate-left"></i>
+    <span>Historial</span>
+</a>
+
+<a href="{% url 'rector_reportes' %}" class="nav-link{% if module_key == 'reportes' %} active{% endif %}"{% if module_key == 'reportes' %} aria-current="page"{% endif %}>
+    <i class="fa-solid fa-chart-pie"></i>
+    <span>Reportes</span>
+</a>
+
+
+
+{% endblock %}

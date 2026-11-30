@@ -241,3 +241,5 @@ class ActivityLog(models.Model):
 
     def __str__(self):
         return f"{self.actor_name} - {self.get_action_display()}: {self.description}"
+
+from . import academic_models  # noqa: F401, E402

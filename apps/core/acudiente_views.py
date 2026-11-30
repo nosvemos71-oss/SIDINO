@@ -20,6 +20,7 @@ from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .roles import role_required
+from .signals import academic_id
 
 
 def _rows(sql, params=()):
@@ -35,15 +36,7 @@ def _row(sql, params=()):
 
 
 def _acudiente_id(request):
-    correo = (request.user.email or "").strip().lower()
-    if not correo:
-        return None
-    row = _row(
-        """SELECT id_usuario FROM usuario
-           WHERE LOWER(TRIM(correo)) = %s AND id_rol = 6 LIMIT 1""",
-        [correo],
-    )
-    return row["id_usuario"] if row else None
+    return academic_id(request.user, "acudiente")
 
 
 def _estudiantes(acudiente_id):
@@ -248,7 +241,7 @@ def acudiente_descargar_boletin(request, boletin_id):
         raise Http404("No se encontró el acudiente vinculado.")
 
     boletin = _row(
-        """SELECT b.id_boletin, b.id_estudiante, b.fecha,
+        """SELECT b.id_boletin, b.id_estudiante, b.id_periodo, b.fecha,
                   e.nombre AS estudiante, p.nombre AS periodo, p.anio AS anio
            FROM boletin b
            INNER JOIN usuario e ON e.id_usuario = b.id_estudiante
@@ -269,9 +262,9 @@ def acudiente_descargar_boletin(request, boletin_id):
            INNER JOIN asignacion_academica aa ON aa.id_asignacion = mt.id_asignacion
            INNER JOIN materia ma ON ma.id_materia = aa.id_materia
            INNER JOIN curso cu ON cu.id_curso = aa.id_curso
-           WHERE bd.id_boletin = %s AND mt.id_estudiante = %s
+           WHERE bd.id_boletin = %s AND mt.id_estudiante = %s AND aa.id_periodo = %s
            ORDER BY ma.nombre, n.fecha, n.tipo""",
-        [boletin_id, boletin["id_estudiante"]],
+        [boletin_id, boletin["id_estudiante"], boletin["id_periodo"]],
     )
 
     buffer = BytesIO()

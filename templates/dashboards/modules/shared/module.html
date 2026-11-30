@@ -87,7 +87,7 @@
         </div>
 
         <div class="module-table-footer">
-            <span>{{ module.rows|length }} registros de demostración</span>
+            <span>{{ module.rows|length }} registros{% if not module.live %} de demostración{% endif %}</span>
             <span>SIDINO · Gestión institucional</span>
         </div>
     </div>
