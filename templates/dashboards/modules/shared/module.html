@@ -1,0 +1,162 @@
+
+{% extends "layouts/dashboard_base.html" %}
+{% load static %}
+
+{% block title %}{{ module.title }} | SIDINO{% endblock %}
+
+{% block user_name %}{{ role }}{% endblock %}
+{% block user_role %}{{ role_description }}{% endblock %}
+{% block avatar %}{{ role|slice:":1" }}{% endblock %}
+
+{% block topbar_name %}{{ role }}{% endblock %}
+{% block topbar_role %}{{ role_description }}{% endblock %}
+{% block topbar_avatar %}{{ role|slice:":1" }}{% endblock %}
+
+{% block breadcrumb %}{{ role }} / {{ module.title }}{% endblock %}
+{% block page_title %}{{ module.title }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboards/modules.css' %}">
+{% endblock %}
+
+{% block navigation %}
+{% for item in navigation %}
+<a href="{{ item.1 }}" class="nav-link {% if active_url == item.1 %}active{% endif %}">
+    <i class="fa-solid {{ item.2 }}"></i>
+    <span>{{ item.0 }}</span>
+</a>
+{% endfor %}
+{% endblock %}
+
+{% block content %}
+<div class="module-dashboard">
+
+    {% for message in messages %}
+    <div class="module-message module-message-{{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+
+    <div class="module-welcome">
+        <div>
+            <span class="module-eyebrow">SIDINO · {{ role|upper }}</span>
+            <h2>{{ module.title }}</h2>
+            <p>{{ module.description }}</p>
+        </div>
+        <i class="fa-solid fa-folder-open"></i>
+    </div>
+
+    {% if module_key == "reportes" %}
+    <form method="get" action="{{ request.path }}" class="module-report-filters">
+        <div class="module-report-filter-fields">
+            {% for field in report_filter %}
+            <div class="module-form-field">
+                {{ field.label_tag }}
+                {{ field }}
+                {% for error in field.errors %}
+                <small class="module-form-error">{{ error }}</small>
+                {% endfor %}
+            </div>
+            {% endfor %}
+        </div>
+        <div class="module-form-actions">
+            <button type="submit" class="module-action-button">
+                <i class="fa-solid fa-filter"></i>
+                Consultar
+            </button>
+            <button type="submit" name="export" value="csv"
+                    class="module-secondary-button">
+                <i class="fa-solid fa-file-csv"></i>
+                Exportar CSV
+            </button>
+            <a href="{{ request.path }}" class="module-secondary-button">
+                Limpiar filtros
+            </a>
+        </div>
+    </form>
+    {% endif %}
+
+    <div class="module-stats {% if module_key == 'reportes' %}module-stats-report{% endif %}">
+        {% for stat in module.stats %}
+        <div class="module-stat-card">
+            <span>{{ stat.0 }}</span>
+            <strong>{{ stat.1 }}</strong>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="module-table-panel">
+        <div class="module-table-header">
+            <div>
+                <span class="module-eyebrow">GESTIÓN DE INFORMACIÓN</span>
+                <h3>{{ module.title }}</h3>
+            </div>
+
+            {% if role == "Docente" and module_key == "observaciones" %}
+            <a href="{% url 'docente_observation_create' %}" class="module-action-button">
+                <i class="fa-solid fa-plus"></i>
+                Agregar observación
+            </a>
+            {% elif role == "Docente" and module_key == "notas" %}
+            <a href="{% url 'docente_grade_create' %}" class="module-action-button">
+                <i class="fa-solid fa-plus"></i>
+                Agregar nota
+            </a>
+            {% endif %}
+
+            <input type="search" id="moduleSearch"
+                   placeholder="Buscar información...">
+        </div>
+
+        <div class="module-table-wrapper">
+            <table class="module-table" id="moduleTable">
+                <thead>
+                    <tr>
+                        {% for column in module.columns %}
+                        <th>{{ column }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for row in module.rows %}
+                    <tr>
+                        {% for value in row %}
+                        <td>{{ value }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="10">
+                            {% if module_key == "reportes" %}
+                            No hay calificaciones para los filtros seleccionados.
+                            {% elif module_key == "notas" %}
+                            No hay calificaciones registradas.
+                            {% else %}
+                            No hay información registrada.
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="module-table-footer">
+            {% if role == "Docente" and module_key == "observaciones" %}
+            <span>{{ module.rows|length }} observaciones registradas</span>
+            {% elif role == "Docente" and module_key == "notas" %}
+            <span>{{ module.rows|length }} calificaciones registradas</span>
+            {% elif module_key == "reportes" %}
+            <span>{{ module.rows|length }} registros en el reporte</span>
+            {% else %}
+            <span>{{ module.rows|length }} registros de demostración</span>
+            {% endif %}
+            <span>SIDINO · Gestión institucional</span>
+        </div>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/dashboards/modules.js' %}"></script>
+{% endblock %}

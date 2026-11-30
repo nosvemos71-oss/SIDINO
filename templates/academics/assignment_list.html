@@ -1,0 +1,94 @@
+{% extends "layouts/dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Asignaciones docentes | SIDINO{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/dashboards/coordinador.css' %}">
+{% endblock %}
+
+{% block avatar %}CO{% endblock %}
+{% block user_name %}Coordinador{% endblock %}
+{% block user_role %}Coordinación Académica{% endblock %}
+{% block topbar_avatar %}CO{% endblock %}
+{% block topbar_name %}Coordinador{% endblock %}
+{% block topbar_role %}Coordinación Académica{% endblock %}
+{% block page_title %}Asignaciones docentes{% endblock %}
+{% block breadcrumb %}Inicio / Asignaciones docentes{% endblock %}
+
+{% block navigation %}
+<a href="/dashboard/coordinador/" class="nav-link">
+    <i class="fa-solid fa-house"></i><span>Inicio</span>
+</a>
+<span class="nav-section-title">GESTIÓN ACADÉMICA</span>
+<a href="/dashboard/coordinador/observaciones/" class="nav-link">
+    <i class="fa-solid fa-comment-dots"></i><span>Observaciones</span>
+</a>
+<a href="/dashboard/coordinador/citaciones/" class="nav-link">
+    <i class="fa-solid fa-calendar-check"></i><span>Citaciones</span>
+</a>
+<a href="/dashboard/coordinador/docentes/" class="nav-link">
+    <i class="fa-solid fa-chalkboard-user"></i><span>Docentes</span>
+</a>
+<a href="/dashboard/coordinador/asignaciones/" class="nav-link active">
+    <i class="fa-solid fa-link"></i><span>Asignaciones</span>
+</a>
+<span class="nav-section-title">INSTITUCIÓN</span>
+<a href="/dashboard/coordinador/reportes/" class="nav-link">
+    <i class="fa-solid fa-chart-pie"></i><span>Reportes</span>
+</a>
+<a href="/dashboard/coordinador/historial/" class="nav-link">
+    <i class="fa-solid fa-clock-rotate-left"></i><span>Historial</span>
+</a>
+{% endblock %}
+
+{% block sidebar_footer %}
+<a href="/dashboard/configuracion/" class="nav-link">
+    <i class="fa-solid fa-gear"></i><span>Configuración</span>
+</a>
+<form action="{% url 'logout' %}" method="post" class="logout-form">
+    {% csrf_token %}
+    <button type="submit" class="nav-link logout-link">
+        <i class="fas fa-sign-out-alt"></i><span>Cerrar sesión</span>
+    </button>
+</form>
+{% endblock %}
+
+{% block content %}
+<section class="coordinator-section">
+    {% if messages %}
+        {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
+    {% endif %}
+
+    <div class="coordinator-section-header">
+        <h2>Asignaciones vigentes</h2>
+        <a href="{% url 'academics:assignment_create' %}" class="coordinator-welcome-button">
+            Nueva asignación
+        </a>
+    </div>
+
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr><th>Docente</th><th>Asignatura</th><th>Grupo</th><th>Acción</th></tr>
+            </thead>
+            <tbody>
+            {% for asignacion in asignaciones %}
+                <tr>
+                    <td>{{ asignacion.docente.get_full_name|default:asignacion.docente.username }}</td>
+                    <td>{{ asignacion.asignatura.nombre }}</td>
+                    <td>{{ asignacion.grupo.etiqueta }}</td>
+                    <td>
+                        <form method="post" action="{% url 'academics:assignment_retirar' asignacion.pk %}">
+                            {% csrf_token %}
+                            <button type="submit">Retirar</button>
+                        </form>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="4">No hay asignaciones vigentes.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
