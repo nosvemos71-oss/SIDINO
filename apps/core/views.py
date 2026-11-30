@@ -2,7 +2,7 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib import messages
 from django.db.models.deletion import ProtectedError
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from .forms import (InstitutionalUserForm, SubjectForm, CourseForm, ClassroomForm, AcademicPeriodForm,
@@ -30,6 +30,8 @@ from .roles import (
 )
 
 from .academic_reporting import academic_module
+from .rector_reports import rector_report_context
+from .statistical_reports import report_context
 from .signals import academic_id
 
 def _log_rector_activity(request, action, module, description):
@@ -347,22 +349,6 @@ RECTOR_MODULES = {
         "title": "Reportes institucionales",
         "subtitle": "Visualiza información general y estadísticas académicas.",
         "icon": "fa-chart-column",
-        "button": "Generar reporte",
-        "stats": [
-            {"label": "Estudiantes", "value": "196", "icon": "fa-graduation-cap"},
-            {"label": "Docentes", "value": "32", "icon": "fa-chalkboard-user"},
-            {"label": "Cursos", "value": "12", "icon": "fa-school"},
-            {"label": "Materias", "value": "18", "icon": "fa-book"},
-        ],
-        "columns": ["Reporte", "Categoría", "Descripción", "Disponibilidad"],
-        "rows": [
-            ["Reporte de estudiantes", "Académico", "Listado general de estudiantes", "Disponible"],
-            ["Reporte de docentes", "Personal", "Información del cuerpo docente", "Disponible"],
-            ["Reporte de matrículas", "Administrativo", "Estado de matrículas", "Disponible"],
-            ["Reporte de cursos", "Académico", "Distribución de cursos y grupos", "Disponible"],
-            ["Reporte de horarios", "Académico", "Distribución de horarios", "Disponible"],
-        ],
-        "fields": ["Tipo de reporte", "Periodo", "Curso", "Fecha"],
     },
 }
 
@@ -610,20 +596,13 @@ def rector_module(request, module):
 
         data["button"] = ""
         data.pop("notice", None)
-    elif module == "reportes":
-        totals = _rector_indicators()
-        data["stats"] = [
-            {"label": label, "value": totals[key], "icon": icon}
-            for key, label, icon in (
-                ("total_estudiantes", "Estudiantes matriculados", "fa-graduation-cap"),
-                ("total_docentes", "Docentes", "fa-chalkboard-user"),
-                ("total_cursos", "Cursos", "fa-school"),
-                ("total_materias", "Materias", "fa-book"),
-            )
-        ]
-        data["columns"] = ["Indicador", "Cantidad"]
-        data["rows"] = [{"values": [item["label"], item["value"]]} for item in data["stats"]]
-        data["button"] = ""
+    if module == "reportes":
+        report = rector_report_context(request)
+        if isinstance(report, HttpResponse):
+            return report
+        return render(request, "dashboards/modules/rector/reports.html", {
+            "module_key": module, "module": data, **report,
+        })
     context = {"module_key": module, "module": data}
     return render(request, "dashboards/modules/rector/module.html", context)
 
@@ -913,23 +892,26 @@ def panel_module(request, role, module):
         raise Http404("Módulo no encontrado")
 
     data = {**panel["modules"][module], **academic_module(role, module)}
+    report = {}
     if (role, module) == ("coordinador", "reportes"):
-        totals = _rector_indicators()
-        data = {**data, "live": True, "columns": ["Indicador", "Cantidad"], "stats": [],
-                "rows": [[label, totals[key]] for key, label in (
-                    ("total_estudiantes", "Estudiantes matriculados"), ("total_docentes", "Docentes"),
-                    ("total_cursos", "Cursos"), ("total_materias", "Materias"),
-                )]}
+        report = report_context(request, role)
+        if isinstance(report, HttpResponse):
+            return report
     if role == "estudiante":
         data.update(_student_module(module, academic_id(request.user, "estudiante")))
 
-    return render(request, "dashboards/modules/shared/module.html", {
+    template = "dashboards/modules/shared/module.html"
+    if report:
+        report["report_base"] = template
+        template = "dashboards/modules/shared/statistical_report.html"
+    return render(request, template, {
         "role": panel["role"],
         "role_description": panel["role_description"],
         "navigation": panel["navigation"],
         "module": data,
         "module_key": module,
         "active_url": request.path,
+        **report,
     })
 
 # ==========================================

@@ -1,0 +1,83 @@
+{% extends report_base %}
+{% block extra_js %}{% endblock %}
+{% block content %}
+{% if module_style == 'rector' %}
+<div class="rector-module" data-module="reportes">
+    <section class="module-heading">
+        <div class="module-heading-info">
+            <div class="module-icon">
+                <i class="fa-solid {{ module.icon }}"></i>
+            </div>
+
+            <div>
+                <h1>{{ module.title }}</h1>
+                <p>{{ module.subtitle }}</p>
+            </div>
+        </div>
+    </section>
+{% else %}
+<div class="module-dashboard">
+    <div class="module-welcome">
+        <div>
+            <span class="module-eyebrow">SIDINO · {{ role|upper }}</span>
+            <h2>{{ module.title }}</h2>
+            <p>{{ module.description }}</p>
+        </div>
+        <i class="fa-solid fa-folder-open"></i>
+    </div>
+{% endif %}
+<section class="{% if module_style == 'rector' %}module-table-card{% else %}module-table-panel{% endif %}">
+    <div class="module-table-header"><div><h3>Filtros del reporte</h3><p>Usa Actualizar filtros al cambiar el tipo de reporte o el curso.</p></div></div>
+    <form method="get" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;padding:16px;align-items:end">
+        {{ report_form.non_field_errors }}
+        {% for field in report_form %}
+        <div class="module-form-group" style="display:grid;gap:4px">
+            {{ field.label_tag }}
+            {{ field }}
+            {{ field.errors }}
+        </div>
+        {% endfor %}
+        <div class="module-toolbar-actions">
+            <button class="module-primary-btn" type="submit">Generar reporte</button>
+            <button class="module-secondary-btn" type="submit" name="actualizar" value="1" formnovalidate>Actualizar filtros</button>
+            <a href="{{ request.path }}">Limpiar filtros</a>
+        </div>
+    </form>
+</section>
+{% if report %}
+<section class="{% if module_style == 'rector' %}module-table-card{% else %}module-table-panel{% endif %}">
+    <div class="module-table-header">
+        <h3>{{ report.title }}</h3>
+        <div class="module-toolbar-actions">
+            <a href="{{ export_links.pdf }}">Descargar PDF</a>
+            <a href="{{ export_links.csv }}">Descargar CSV</a>
+        </div>
+    </div>
+    {% if report.filters %}
+        <ul aria-label="Filtros aplicados">
+        {% for label, value in report.filters %}<li>{{ label }} · {{ value }}</li>{% endfor %}
+        </ul>
+    {% endif %}
+    <div class="module-stats">
+        {% for label, value in report.stats %}
+        <article class="module-stat-card"><span>{{ label }}</span><strong>{{ value|default_if_none:"Sin datos" }}</strong></article>
+        {% endfor %}
+    </div>
+    {% if report.rows %}
+    <div class="{% if module_style == 'rector' %}module-table-container{% else %}module-table-wrapper{% endif %}">
+        <table class="module-table">
+            <thead><tr>{% for column in report.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+            <tbody>
+            {% for row in report.rows %}
+                <tr>{% for value in row %}<td>{{ value|default_if_none:"Sin datos" }}</td>{% endfor %}</tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p role="status" style="padding:16px">No hay resultados para los filtros seleccionados.</p>
+    {% endif %}
+</section>
+{% endif %}
+</div>
+{% endblock %}

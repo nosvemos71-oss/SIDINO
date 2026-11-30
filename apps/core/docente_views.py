@@ -7,17 +7,16 @@ from decimal import Decimal, InvalidOperation
 import csv
 import io
 import unicodedata
-from pathlib import PurePosixPath
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.files.storage import default_storage
 from django.db import connection, transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils.dateparse import parse_date
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_safe
 
+from .open_library import BookSearchForm, LibraryUnavailable, search_books
 from .roles import role_required
 from .signals import academic_id
 
@@ -228,96 +227,23 @@ def docente_observaciones(request):
 
 
 @role_required("docente")
+@require_safe
 def docente_contenido(request):
-    docente_id = _docente_id(request)
-    if not docente_id:
-        return render(request, "dashboards/docente/contenido.html", _contexto(request, None, contenidos=[], error_vinculo=True))
-
-    if request.method == "POST":
-        accion = request.POST.get("accion", "crear")
-        archivo_nuevo = None
+    form = BookSearchForm(request.GET or None)
+    context = {"form": form}
+    if form.is_bound and form.is_valid():
         try:
-            asignacion_id = int(request.POST.get("id_asignacion", ""))
-            if not _asignacion_pertenece(asignacion_id, docente_id):
-                raise PermissionDenied
-            if accion in {"crear", "editar"}:
-                titulo = (request.POST.get("titulo") or "").strip()
-                descripcion = (request.POST.get("descripcion") or "").strip()
-                if not titulo or len(titulo) > 150:
-                    raise ValidationError("El título es obligatorio y admite máximo 150 caracteres.")
-                upload = request.FILES.get("archivo")
-                if upload and upload.size > 20 * 1024 * 1024:
-                    raise ValidationError("El archivo supera el límite de 20 MB.")
-                if upload:
-                    archivo_nuevo = default_storage.save(f"docente/contenidos/{PurePosixPath((upload.name or "archivo").replace("\\", "/")).name}", upload)
-                with transaction.atomic():
-                    if accion == "crear":
-                        contenido_id = _execute(
-                            "INSERT INTO contenido (titulo, descripcion, archivo, id_asignacion) VALUES (%s, %s, %s, %s)",
-                            [titulo, descripcion or None, archivo_nuevo, asignacion_id],
-                        )
-                        _registrar_historial(docente_id, f"Publicó contenido (ID {contenido_id})", "contenido")
-                        messages.success(request, "El material se publicó correctamente.")
-                    else:
-                        contenido_id = int(request.POST.get("id_contenido", ""))
-                        actual = _row(
-                            "SELECT id_contenido, archivo FROM contenido WHERE id_contenido=%s AND id_asignacion=%s",
-                            [contenido_id, asignacion_id],
-                        )
-                        if not actual:
-                            raise Http404
-                        ruta_archivo = archivo_nuevo or actual["archivo"]
-                        _execute(
-                            "UPDATE contenido SET titulo=%s, descripcion=%s, archivo=%s WHERE id_contenido=%s AND id_asignacion=%s",
-                            [titulo, descripcion or None, ruta_archivo, contenido_id, asignacion_id],
-                        )
-                        if archivo_nuevo and actual["archivo"]:
-                            default_storage.delete(actual["archivo"])
-                        _registrar_historial(docente_id, f"Editó contenido (ID {contenido_id})", "contenido")
-                        messages.success(request, "El material se actualizó correctamente.")
-            elif accion == "eliminar":
-                contenido_id = int(request.POST.get("id_contenido", ""))
-                with transaction.atomic():
-                    actual = _row(
-                        "SELECT archivo FROM contenido WHERE id_contenido=%s AND id_asignacion=%s",
-                        [contenido_id, asignacion_id],
-                    )
-                    if not actual:
-                        raise Http404
-                    _execute("DELETE FROM contenido WHERE id_contenido=%s AND id_asignacion=%s", [contenido_id, asignacion_id])
-                    _registrar_historial(docente_id, f"Eliminó contenido (ID {contenido_id})", "contenido")
-                if actual["archivo"]:
-                    default_storage.delete(actual["archivo"])
-                messages.success(request, "El material se eliminó correctamente.")
-            else:
-                raise ValidationError("Operación no válida.")
-        except PermissionDenied:
-            if archivo_nuevo:
-                default_storage.delete(archivo_nuevo)
-            raise
-        except Http404:
-            if archivo_nuevo:
-                default_storage.delete(archivo_nuevo)
-            raise
-        except (ValueError, ValidationError) as error:
-            if archivo_nuevo:
-                default_storage.delete(archivo_nuevo)
-            messages.error(request, error.messages[0] if isinstance(error, ValidationError) and error.messages else (str(error) or "Verifica los datos ingresados."))
-        return redirect("docente_contenido")
-
-    contenidos = _rows(
-        """SELECT co.id_contenido, co.titulo, co.descripcion, co.archivo,
-                  co.id_asignacion, ma.nombre AS materia, cu.nombre AS curso
-           FROM contenido co
-           INNER JOIN asignacion_academica aa ON aa.id_asignacion=co.id_asignacion
-           INNER JOIN materia ma ON ma.id_materia=aa.id_materia
-           INNER JOIN curso cu ON cu.id_curso=aa.id_curso
-           WHERE aa.id_docente=%s ORDER BY co.id_contenido DESC""",
-        [docente_id],
-    )
-    for item in contenidos:
-        item["archivo_url"] = default_storage.url(item["archivo"]) if item["archivo"] else None
-    return render(request, "dashboards/docente/contenido.html", _contexto(request, docente_id, contenidos=contenidos))
+            results = search_books(form.cleaned_data)
+        except LibraryUnavailable as error:
+            context["library_error"] = str(error)
+        else:
+            context["results"] = results
+            params = request.GET.copy()
+            for direction in ("previous", "next"):
+                if results[direction] is not None:
+                    params["page"] = results[direction]
+                    context[f"{direction}_url"] = "?" + params.urlencode()
+    return render(request, "dashboards/docente/contenido.html", context)
 
 
 @role_required("docente")
@@ -412,15 +338,19 @@ def _importar_notas_csv(upload, asignacion_id, docente_id):
     except UnicodeDecodeError:
         raise ValidationError("El archivo debe estar guardado en formato CSV UTF-8.")
 
-    primera_linea = contenido.splitlines()[0] if contenido.splitlines() else ""
+    primera_linea = contenido.partition("\n")[0]
     delimitador = ";" if primera_linea.count(";") >= primera_linea.count(",") else ","
-    reader = csv.DictReader(io.StringIO(contenido), delimiter=delimitador)
+    reader = csv.DictReader(io.StringIO(contenido, newline=""), delimiter=delimitador, strict=True)
     requeridas = {"nombre_estudiante", "tipo", "valor", "porcentaje", "fecha"}
-    if not reader.fieldnames or not requeridas.issubset({(h or "").strip().lower() for h in reader.fieldnames}):
+    try:
+        headers = [(value or "").strip().lower() for value in (reader.fieldnames or [])]
+    except csv.Error:
+        raise ValidationError("No se pudo leer el encabezado del CSV.") from None
+    if not requeridas.issubset(headers) or len(headers) != len(set(headers)):
         raise ValidationError(
-            "La plantilla debe tener estas columnas: nombre_estudiante, tipo, valor, porcentaje y fecha."
+            "Usa una sola columna para cada campo: nombre_estudiante, tipo, valor, porcentaje y fecha."
         )
-    reader.fieldnames = [(h or "").strip().lower() for h in reader.fieldnames]
+    reader.fieldnames = headers
 
     estudiantes = _rows(
         """SELECT ma.id_matricula, us.nombre
@@ -438,8 +368,19 @@ def _importar_notas_csv(upload, asignacion_id, docente_id):
 
     informe = []
     correctas = 0
-    for numero, fila in enumerate(reader, start=2):
+    vistas = set()
+    while True:
+        numero = reader.reader.line_num + 1
         try:
+            fila = next(reader)
+        except StopIteration:
+            break
+        except csv.Error:
+            informe.append({"fila": numero, "estado": "Rechazada", "detalle": "No se pudo interpretar el CSV a partir de esta fila."})
+            break
+        try:
+            if None in fila:
+                raise ValidationError("La fila contiene columnas adicionales.")
             nombre = " ".join((fila.get("nombre_estudiante") or "").strip().split())
             if not nombre:
                 raise ValidationError("Escribe el nombre completo del estudiante.")
@@ -452,15 +393,21 @@ def _importar_notas_csv(upload, asignacion_id, docente_id):
             tipo = (fila.get("tipo") or "").strip()
             if not tipo or len(tipo) > 60:
                 raise ValidationError("El tipo de nota es obligatorio y admite máximo 60 caracteres.")
-            valor = _decimal(fila.get("valor"), "nota", 0, 10)
-            porcentaje = _decimal(fila.get("porcentaje"), "porcentaje", 0, 100)
+            valor = _decimal((fila.get("valor") or "").replace(",", "."), "nota", 0, 10)
+            porcentaje = _decimal((fila.get("porcentaje") or "").replace(",", "."), "porcentaje", 0, 100)
+            if any(number != number.quantize(Decimal("0.01")) for number in (valor, porcentaje)):
+                raise ValidationError("Usa como máximo dos decimales para la nota y el porcentaje.")
             fecha = _fecha_valida((fila.get("fecha") or "").strip())
+            clave = (matricula_id, tipo.casefold(), valor, porcentaje, fecha)
+            if clave in vistas:
+                raise ValidationError("Esta nota ya aparece en el mismo archivo.")
             with transaction.atomic():
                 nota_id = _execute(
                     "INSERT INTO nota (id_matricula, valor, tipo, porcentaje, fecha) VALUES (%s, %s, %s, %s, %s)",
                     [matricula_id, valor, tipo, porcentaje, fecha],
                 )
                 _registrar_historial(docente_id, f"Importó nota (ID {nota_id})", "nota")
+            vistas.add(clave)
             correctas += 1
             informe.append({"fila": numero, "estado": "Importada", "detalle": f"Nota registrada para {coincidencias[0]['nombre']}."})
         except (ValueError, ValidationError) as error:

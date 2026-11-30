@@ -1,0 +1,84 @@
+{% extends 'dashboards/modules/rector/module.html' %}
+{% block extra_js %}
+<script>
+    const reportForm = document.getElementById('rectorReportFilters');
+    const refreshButton = document.getElementById('rectorRefreshFilters');
+    reportForm.addEventListener('change', (event) => {
+        if (event.target.matches('[data-report-dependency]')) {
+            refreshButton.value = event.target.name;
+            reportForm.requestSubmit(refreshButton);
+        }
+    });
+</script>
+{% endblock %}
+{% block content %}
+<div class="rector-module" data-module="reportes">
+    <section class="module-heading">
+        <div class="module-heading-info">
+            <div class="module-icon"><i class="fa-solid {{ module.icon }}"></i></div>
+            <div><h1>{{ module.title }}</h1><p>{{ module.subtitle }}</p></div>
+        </div>
+    </section>
+    <section class="module-table-card">
+        <div class="module-table-header"><h2>Filtros del reporte</h2></div>
+        <form id="rectorReportFilters" method="get" style="padding:16px">
+            {{ report_form.non_field_errors }}
+            <div class="module-form-grid">
+                {% for field in report_form %}
+                <div class="module-form-group">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+                {% endfor %}
+            </div>
+            <div class="module-form-actions">
+                <button type="submit" class="module-primary-btn" name="generar" value="1">Generar reporte</button>
+                <button id="rectorRefreshFilters" type="submit" class="module-secondary-btn" name="actualizar" value="1" formnovalidate>Actualizar opciones</button>
+                <a class="module-secondary-btn" href="{{ request.path }}">Limpiar filtros</a>
+            </div>
+        </form>
+    </section>
+    {% if report %}
+    <section class="module-table-card">
+        <div class="module-table-header">
+            <h2>{{ report.title }}</h2>
+            <div class="module-toolbar-actions">
+                <a class="module-secondary-btn" href="{{ export_links.pdf }}">Descargar PDF</a>
+                <a class="module-secondary-btn" href="{{ export_links.csv }}">Descargar CSV</a>
+            </div>
+        </div>
+        {% if report.context %}
+        <div style="padding:0 16px">
+            <h3>Información general</h3>
+            <ul>{% for label, value in report.context %}<li>{{ label }} · {{ value }}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+        {% if report.filters %}
+        <div style="padding:0 16px">
+            <h3>Filtros aplicados</h3>
+            <ul>{% for label, value in report.filters %}<li>{{ label }} · {{ value }}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+        <div class="module-stats" style="padding:16px">
+            {% for label, value in report.stats %}
+            <article class="module-stat-card"><div><p>{{ label }}</p><h2>{{ value|default_if_none:"Sin datos" }}</h2></div></article>
+            {% endfor %}
+        </div>
+    </section>
+    {% for section in report.sections %}
+    <section class="module-table-card">
+        <div class="module-table-header"><h2>{{ section.title }}</h2></div>
+        {% if section.rows %}
+        <div class="module-table-container">
+            <table class="module-table">
+                <thead><tr>{% for column in section.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+                <tbody>{% for row in section.rows %}
+                <tr>{% for value in row %}<td>{{ value|default_if_none:"Sin datos" }}</td>{% endfor %}</tr>
+                {% endfor %}</tbody>
+            </table>
+        </div>
+        {% else %}
+        <p role="status" style="padding:16px">No hay resultados para los filtros seleccionados.</p>
+        {% endif %}
+    </section>
+    {% endfor %}
+    {% endif %}
+</div>
+{% endblock %}
