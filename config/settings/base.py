@@ -1,4 +1,3 @@
-
 """Configuración base de SIDINO (común a todos los entornos)."""
 from pathlib import Path
 
@@ -25,7 +24,9 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     # Aplicaciones del proyecto
     "apps.core",
-    "apps.permissions.apps.PermissionsConfig",
+    "apps.permissions",
+    "apps.users",
+    "apps.academics",
 ]
 
 MIDDLEWARE = [
@@ -35,7 +36,6 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.core.middleware.NoCacheMiddleware",
-    "django.contrib.auth.middleware.LoginRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]

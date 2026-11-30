@@ -26,6 +26,9 @@
 <a href="/dashboard/acudiente/notas/" class="nav-link">
     <i class="fa-solid fa-clipboard-list"></i><span>Notas de mi hijo</span>
 </a>
+<a href="/dashboard/acudiente/contenido/" class="nav-link">
+    <i class="fa-solid fa-book-open"></i><span>Actividades</span>
+</a>
 <a href="/dashboard/acudiente/observaciones/" class="nav-link">
     <i class="fa-solid fa-comment-dots"></i><span>Observaciones</span>
 </a>
@@ -71,7 +74,7 @@
                 informado sobre las actividades del colegio.
             </p>
 
-            <a href="#" class="guardian-primary-button">
+            <a href="{% url 'acudiente_notas' %}" class="guardian-primary-button">
                 <i class="fas fa-graduation-cap"></i>
                 Consultar rendimiento
             </a>
@@ -197,7 +200,7 @@
 
         <div class="guardian-quick-grid">
 
-            <a href="#" class="guardian-quick-card">
+            <a href="{% url 'acudiente_notas' %}" class="guardian-quick-card">
 
                 <div class="guardian-quick-icon blue">
                     <i class="fas fa-graduation-cap"></i>
@@ -209,7 +212,7 @@
                 <i class="fas fa-arrow-right guardian-quick-arrow"></i>
             </a>
 
-            <a href="#" class="guardian-quick-card">
+            <a href="{% url 'acudiente_observaciones' %}" class="guardian-quick-card">
 
                 <div class="guardian-quick-icon purple">
                     <i class="fas fa-comment-dots"></i>
@@ -221,7 +224,7 @@
                 <i class="fas fa-arrow-right guardian-quick-arrow"></i>
             </a>
 
-            <a href="#" class="guardian-quick-card">
+            <a href="{% url 'acudiente_citaciones' %}" class="guardian-quick-card">
 
                 <div class="guardian-quick-icon orange">
                     <i class="fas fa-calendar-check"></i>
@@ -258,7 +261,7 @@
                 <p>Resumen de las calificaciones por asignatura.</p>
             </div>
 
-            <a href="#" class="guardian-see-more">
+            <a href="{% url 'acudiente_notas' %}" class="guardian-see-more">
                 Ver todas <i class="fas fa-arrow-right"></i>
             </a>
         </div>
@@ -425,7 +428,7 @@
                 </span>
             </div>
 
-            <a href="#" class="guardian-panel-link">
+            <a href="{% url 'acudiente_citaciones' %}" class="guardian-panel-link">
                 Consultar todas las citaciones
                 <i class="fas fa-arrow-right"></i>
             </a>
@@ -482,7 +485,7 @@
 
             </div>
 
-            <a href="#" class="guardian-panel-link">
+            <a href="{% url 'acudiente_observaciones' %}" class="guardian-panel-link">
                 Ver todas las observaciones
                 <i class="fas fa-arrow-right"></i>
             </a>

@@ -13,5 +13,7 @@ urlpatterns = [
     path("", login_view, name="home"),
     path("login/", login_view, name="login"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path("academicas/asignaciones/", include("apps.academics.urls")),
     path("", include("apps.core.urls")),
+    path("usuarios/", include("apps.users.urls")),
 ]
