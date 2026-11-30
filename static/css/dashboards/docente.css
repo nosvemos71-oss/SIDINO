@@ -177,6 +177,45 @@
     gap: 18px;
 }
 
+.teacher-assignments-section {
+    padding: 24px;
+    background: #ffffff;
+    border: 1px solid #edf0f5;
+    border-radius: 14px;
+}
+
+.teacher-assignments-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.teacher-assignments-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    text-align: left;
+}
+
+.teacher-assignments-table th,
+.teacher-assignments-table td {
+    width: 50%;
+    padding: 15px 16px;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.teacher-assignments-table th {
+    color: #64748b;
+    background: #f8fafc;
+    font-size: 12px;
+}
+
+.teacher-assignments-table td {
+    color: #334155;
+    border-bottom: 1px solid #edf0f5;
+    font-size: 13px;
+}
+
 .teacher-section-header {
     display: flex;
     align-items: center;
@@ -615,17 +654,4 @@
     .tracking-status {
         font-size: 9px;
     }
-}
-
-/* Importación CSV: pasos claros y controles con mejor separación */
-.teacher-csv-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 14px;
-    margin: 14px 0 20px;
-}
-.teacher-csv-actions .teacher-muted {
-    margin: 0;
-    line-height: 1.6;
 }

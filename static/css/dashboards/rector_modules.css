@@ -421,9 +421,7 @@
     color: #56657a;
 }
 
-.module-form-group input,
-.module-form-group select,
-.module-form-group textarea {
+.module-form-group input {
     padding: 12px;
     border: 1px solid #e5eaf0;
     border-radius: 10px;
@@ -432,29 +430,9 @@
     font-size: 13px;
 }
 
-.module-form-group input:focus,
-.module-form-group select:focus,
-.module-form-group textarea:focus {
+.module-form-group input:focus {
     border-color: #f4a36e;
     box-shadow: 0 0 0 3px rgba(244, 122, 53, 0.1);
-}
-
-.module-form-group input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    align-self: flex-start;
-}
-
-.module-field-error,
-.module-form-errors {
-    color: #c23e3e;
-    font-size: 12px;
-}
-
-.inline-delete-form {
-    display: inline-flex;
-    margin: 0;
 }
 
 .module-form-actions {

@@ -1,10 +1,16 @@
 
-{% extends "dashboards/modules/rector/base.html" %}
+{% extends "layouts/dashboard_base.html" %}
 {% load static %}
 
 {% block title %}Panel Rector | SIDINO{% endblock %}
 
+{% block user_name %}Rector{% endblock %}
+{% block user_role %}Dirección institucional{% endblock %}
+{% block avatar %}R{% endblock %}
 
+{% block topbar_name %}Rector{% endblock %}
+{% block topbar_role %}Dirección institucional{% endblock %}
+{% block topbar_avatar %}R{% endblock %}
 
 {% block breadcrumb %}Rector / Inicio{% endblock %}
 {% block page_title %}Panel de control{% endblock %}
@@ -13,7 +19,79 @@
 <link rel="stylesheet" href="{% static 'css/dashboards/rector.css' %}">
 {% endblock %}
 
+{% block navigation %}
 
+<a href="/dashboard/rector/" class="nav-link active">
+    <i class="fa-solid fa-house"></i>
+    <span>Inicio</span>
+</a>
+
+<span class="nav-section-title">GESTIÓN INSTITUCIONAL</span>
+
+{% if request.user.is_superuser or perms.auth.view_user or perms.auth.change_user %}
+<a href="/dashboard/rector/usuarios/" class="nav-link">
+    <i class="fa-solid fa-users"></i>
+    <span>Gestión de usuarios</span>
+</a>
+{% endif %}
+
+<span class="nav-section-title">GESTIÓN ACADÉMICA</span>
+
+<a href="/dashboard/rector/materias/" class="nav-link">
+    <i class="fa-solid fa-book"></i>
+    <span>Materias</span>
+</a>
+
+<a href="/dashboard/rector/cursos/" class="nav-link">
+    <i class="fa-solid fa-school"></i>
+    <span>Cursos</span>
+</a>
+
+<a href="/dashboard/rector/salones/" class="nav-link">
+    <i class="fa-solid fa-door-open"></i>
+    <span>Salones</span>
+</a>
+
+<a href="/dashboard/rector/horarios/" class="nav-link">
+    <i class="fa-solid fa-clock"></i>
+    <span>Horarios</span>
+</a>
+
+<a href="/dashboard/rector/periodos/" class="nav-link">
+    <i class="fa-solid fa-calendar-days"></i>
+    <span>Periodos</span>
+</a>
+
+<a href="/dashboard/rector/asignaciones/" class="nav-link">
+    <i class="fa-solid fa-chalkboard-user"></i>
+    <span>Asignaciones</span>
+</a>
+
+<a href="/dashboard/rector/matriculas/" class="nav-link">
+    <i class="fa-solid fa-clipboard-check"></i>
+    <span>Matrículas</span>
+</a>
+
+<a href="/dashboard/rector/acudientes/" class="nav-link">
+    <i class="fa-solid fa-user-group"></i>
+    <span>Acudientes</span>
+</a>
+
+<span class="nav-section-title">INSTITUCIÓN</span>
+
+<a href="/dashboard/rector/historial/" class="nav-link">
+    <i class="fa-solid fa-clock-rotate-left"></i>
+    <span>Historial</span>
+</a>
+
+<a href="/dashboard/rector/reportes/" class="nav-link">
+    <i class="fa-solid fa-chart-pie"></i>
+    <span>Reportes</span>
+</a>
+
+
+
+{% endblock %}
 
 
 {% block content %}
@@ -51,7 +129,7 @@
 
             <div class="stat-info">
                 <span>Total estudiantes</span>
-                <h3>{{ total_estudiantes }}</h3>
+                <h3>--</h3>
                 <small>Estudiantes matriculados</small>
             </div>
         </div>
@@ -64,7 +142,7 @@
 
             <div class="stat-info">
                 <span>Total docentes</span>
-                <h3>{{ total_docentes }}</h3>
+                <h3>--</h3>
                 <small>Docentes registrados</small>
             </div>
         </div>
@@ -77,7 +155,7 @@
 
             <div class="stat-info">
                 <span>Total cursos</span>
-                <h3>{{ total_cursos }}</h3>
+                <h3>--</h3>
                 <small>Cursos institucionales</small>
             </div>
         </div>
@@ -90,7 +168,7 @@
 
             <div class="stat-info">
                 <span>Total materias</span>
-                <h3>{{ total_materias }}</h3>
+                <h3>--</h3>
                 <small>Materias registradas</small>
             </div>
         </div>
@@ -114,13 +192,6 @@
                 <i class="fa-solid fa-calendar-days panel-header-icon"></i>
             </div>
 
-            {% if periodos_calendario %}
-            <ul class="rector-overview-list">
-                {% for periodo in periodos_calendario %}
-                <li><strong>{{ periodo }}</strong><br>{{ periodo.start_date|date:"d/m/Y" }} – {{ periodo.end_date|date:"d/m/Y" }}</li>
-                {% endfor %}
-            </ul>
-            {% else %}
             <div class="calendar-placeholder">
 
                 <div class="calendar-placeholder-icon">
@@ -130,12 +201,12 @@
                 <h4>Calendario de actividades</h4>
 
                 <p>
-                    No hay periodos con fechas registradas.
+                    Aquí aparecerán los eventos, reuniones,
+                    actividades académicas y fechas importantes.
                 </p>
 
             </div>
 
-            {% endif %}
         </div>
 
 
@@ -209,13 +280,6 @@
             </div>
 
 
-            {% if recent_activity %}
-            <ul class="rector-overview-list">
-                {% for event in recent_activity %}
-                <li><strong>{{ event.description }}</strong><br>{{ event.display_actor }} · {{ event.created_at|date:"d/m/Y H:i" }}</li>
-                {% endfor %}
-            </ul>
-            {% else %}
             <div class="empty-activity">
 
                 <i class="fa-solid fa-inbox"></i>
@@ -229,7 +293,6 @@
 
             </div>
 
-            {% endif %}
         </div>
 
 
@@ -253,7 +316,7 @@
                 <div class="academic-summary-item">
                     <div>
                         <span>Materias</span>
-                        <p>{{ total_materias }}</p>
+                        <p>Organización de asignaturas</p>
                     </div>
 
                     <i class="fa-solid fa-book"></i>
@@ -263,7 +326,7 @@
                 <div class="academic-summary-item">
                     <div>
                         <span>Asignaciones</span>
-                        <p>{{ total_asignaciones }}</p>
+                        <p>Docentes y clases</p>
                     </div>
 
                     <i class="fa-solid fa-users"></i>
@@ -273,7 +336,7 @@
                 <div class="academic-summary-item">
                     <div>
                         <span>Matrículas</span>
-                        <p>{{ total_matriculas }}</p>
+                        <p>Estudiantes matriculados</p>
                     </div>
 
                     <i class="fa-solid fa-clipboard-check"></i>
@@ -283,7 +346,7 @@
                 <div class="academic-summary-item">
                     <div>
                         <span>Periodos</span>
-                        <p>{{ total_periodos }}</p>
+                        <p>Organización académica</p>
                     </div>
 
                     <i class="fa-solid fa-calendar"></i>
