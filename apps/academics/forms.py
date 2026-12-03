@@ -1,116 +1,213 @@
 from django import forms
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
-from django.contrib.auth.password_validation import validate_password
 
-from .models import AcademicGroup, AcademicPeriod, Course, GroupEnrollment
+from .models import (
+    ActividadAcademica,
+    AsignacionDocente,
+    Asignatura,
+    Calificacion,
+    Grupo,
+    MatriculaGrupo,
+    Observacion,
+)
+
 
 User = get_user_model()
 
 
-class StudentCreationForm(forms.ModelForm):
-    password1 = forms.CharField(label="Contraseña", widget=forms.PasswordInput)
-    password2 = forms.CharField(label="Confirmar contraseña", widget=forms.PasswordInput)
-
+class AsignacionDocenteForm(forms.ModelForm):
     class Meta:
-        model = User
-        fields = ("username", "first_name", "last_name", "email")
+        model = AsignacionDocente
+        fields = ("docente", "grupo", "asignatura")
         labels = {
-            "username": "Nombre de usuario",
-            "first_name": "Nombres",
-            "last_name": "Apellidos",
-            "email": "Correo electrónico",
+            "docente": "Docente",
+            "grupo": "Grupo",
+            "asignatura": "Asignatura",
         }
-
-    def clean_username(self):
-        username = self.cleaned_data["username"].strip()
-        if User.objects.filter(username__iexact=username).exists():
-            raise forms.ValidationError("Este nombre de usuario ya está registrado.")
-        return username
-
-    def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("Este correo electrónico ya está registrado.")
-        return email
-
-    def clean(self):
-        cleaned_data = super().clean()
-        password1 = cleaned_data.get("password1")
-        password2 = cleaned_data.get("password2")
-        if password1 and password2 and password1 != password2:
-            self.add_error("password2", "Las contraseñas no coinciden.")
-        if password1:
-            try:
-                validate_password(password1, self.instance)
-            except forms.ValidationError as error:
-                self.add_error("password1", error)
-        return cleaned_data
-
-    def save(self, commit=True):
-        student = super().save(commit=False)
-        student.set_password(self.cleaned_data["password1"])
-        if commit:
-            student.save()
-            student.groups.set([Group.objects.get_or_create(name="Estudiante")[0]])
-        return student
-
-
-class CourseForm(forms.ModelForm):
-    class Meta:
-        model = Course
-        fields = ("name",)
-
-
-class AcademicPeriodForm(forms.ModelForm):
-    class Meta:
-        model = AcademicPeriod
-        fields = ("name", "start_date", "end_date")
-        widgets = {
-            "start_date": forms.DateInput(attrs={"type": "date"}),
-            "end_date": forms.DateInput(attrs={"type": "date"}),
-        }
-
-
-class AcademicGroupForm(forms.ModelForm):
-    class Meta:
-        model = AcademicGroup
-        fields = ("course", "period", "name", "teacher")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["teacher"].queryset = User.objects.filter(
-            is_active=True, groups__name="Docente"
-        ).order_by("last_name", "first_name", "username").distinct()
+        self.fields["docente"].queryset = User.objects.filter(
+            is_active=True,
+            groups__name="Docente",
+        ).distinct()
+        self.fields["grupo"].queryset = Grupo.objects.filter(activo=True)
+        self.fields["asignatura"].queryset = Asignatura.objects.filter(activa=True)
 
 
-class GroupEnrollmentForm(forms.ModelForm):
+class ObservacionForm(forms.ModelForm):
     class Meta:
-        model = GroupEnrollment
-        fields = ("student",)
+        model = Observacion
+        fields = ("estudiante", "grupo", "tipo", "descripcion")
+        labels = {
+            "estudiante": "Estudiante",
+            "grupo": "Grupo",
+            "tipo": "Tipo de observación",
+            "descripcion": "Descripción",
+        }
+        widgets = {
+            "descripcion": forms.Textarea(attrs={"rows": 4}),
+        }
 
-    def __init__(self, *args, period=None, **kwargs):
+    def __init__(self, *args, docente, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["student"].queryset = User.objects.filter(
+        grupos_asignados = AsignacionDocente.objects.filter(
+            docente=docente,
+            activa=True,
+            grupo__activo=True,
+        ).values("grupo_id")
+        self.fields["estudiante"].queryset = User.objects.filter(
             is_active=True,
             groups__name="Estudiante",
-        ).order_by("last_name", "first_name", "username").distinct()
-        self.period = period
-
-    def clean_student(self):
-        student = self.cleaned_data["student"]
-        if self.period and GroupEnrollment.objects.filter(
-            student=student, period=self.period
-        ).exclude(pk=self.instance.pk).exists():
-            raise forms.ValidationError(
-                "El estudiante ya pertenece a un grupo en este periodo."
+        ).distinct()
+        self.fields["grupo"].queryset = Grupo.objects.filter(
+            pk__in=grupos_asignados,
+        )
+        if not self.fields["grupo"].queryset.exists():
+            self.fields["grupo"].help_text = (
+                "No tienes grupos activos asignados. Solicita una asignación "
+                "a coordinación antes de registrar una observación."
             )
-        return student
+
+
+class AcademicReportFilterForm(forms.Form):
+    grupo = forms.ModelChoiceField(
+        label="Grupo",
+        queryset=Grupo.objects.all(),
+        required=False,
+        empty_label="Todos los grupos",
+    )
+    asignatura = forms.ModelChoiceField(
+        label="Asignatura",
+        queryset=Asignatura.objects.all(),
+        required=False,
+        empty_label="Todas las asignaturas",
+    )
+    periodo = forms.ChoiceField(
+        label="Periodo",
+        choices=(("", "Todos los periodos"),) + Calificacion.PERIODO_CHOICES,
+        required=False,
+    )
+
+
+class TeacherGradeForm(forms.ModelForm):
+    asignacion = forms.ModelChoiceField(
+        label="Asignatura y grupo",
+        queryset=AsignacionDocente.objects.none(),
+    )
+
+    class Meta:
+        model = Calificacion
+        fields = ("asignacion", "estudiante", "actividad", "periodo", "nota")
+        labels = {
+            "estudiante": "Estudiante",
+            "actividad": "Evaluación o actividad",
+            "periodo": "Periodo",
+            "nota": "Nota (0 a 5)",
+        }
+        help_texts = {
+            "nota": "Déjala vacía si la evaluación queda pendiente.",
+        }
+
+    def __init__(self, *args, docente, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.docente = docente
+        assignments = AsignacionDocente.objects.filter(
+            docente=docente,
+            activa=True,
+            grupo__activo=True,
+            asignatura__activa=True,
+        ).select_related("grupo", "asignatura")
+        self.fields["asignacion"].queryset = assignments
+        if not assignments.exists():
+            self.fields["asignacion"].help_text = (
+                "No tienes asignaciones activas para registrar calificaciones."
+            )
+        group_ids = assignments.values("grupo_id")
+        enrolled_student_ids = MatriculaGrupo.objects.filter(
+            grupo_id__in=group_ids,
+            activa=True,
+            estudiante__is_active=True,
+            estudiante__groups__name="Estudiante",
+        ).values("estudiante_id")
+        self.fields["estudiante"].queryset = User.objects.filter(
+            pk__in=enrolled_student_ids,
+        ).order_by("last_name", "first_name", "username").distinct()
+        if not self.fields["estudiante"].queryset.exists():
+            self.fields["estudiante"].help_text = (
+                "No hay estudiantes con matrícula activa en tus grupos asignados."
+            )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        assignment = cleaned_data.get("asignacion")
+        student = cleaned_data.get("estudiante")
+        activity = cleaned_data.get("actividad")
+        period = cleaned_data.get("periodo")
+
+        if assignment and student and not MatriculaGrupo.objects.filter(
+            estudiante=student,
+            grupo=assignment.grupo,
+            activa=True,
+        ).exists():
+            self.add_error(
+                "estudiante",
+                "El estudiante no está matriculado activamente en este grupo.",
+            )
+
+        if assignment and student and activity and period and Calificacion.objects.filter(
+            estudiante=student,
+            grupo=assignment.grupo,
+            asignatura=assignment.asignatura,
+            periodo=period,
+            actividad=activity,
+        ).exists():
+            self.add_error(
+                "actividad",
+                "Ya existe una calificación para esta evaluación y estudiante.",
+            )
+
+        return cleaned_data
 
     def save(self, commit=True):
-        enrollment = super().save(commit=False)
-        if self.period:
-            enrollment.period = self.period
+        grade = super().save(commit=False)
+        assignment = self.cleaned_data["asignacion"]
+        grade.docente = self.docente
+        grade.grupo = assignment.grupo
+        grade.asignatura = assignment.asignatura
         if commit:
-            enrollment.save()
-        return enrollment
+            grade.save()
+        return grade
+
+
+class AcademicActivityForm(forms.ModelForm):
+    class Meta:
+        model = ActividadAcademica
+        fields = ("asignacion", "titulo", "archivo_pdf", "comentarios")
+        labels = {
+            "asignacion": "Asignatura y grupo",
+            "titulo": "Título de la actividad",
+            "archivo_pdf": "Archivo PDF",
+            "comentarios": "Comentarios e instrucciones",
+        }
+        help_texts = {
+            "archivo_pdf": "PDF de máximo 10 MB.",
+        }
+        widgets = {
+            "comentarios": forms.Textarea(attrs={"rows": 6}),
+        }
+
+    def __init__(self, *args, docente, **kwargs):
+        super().__init__(*args, **kwargs)
+        assignments = AsignacionDocente.objects.filter(
+            docente=docente,
+            activa=True,
+            grupo__activo=True,
+            asignatura__activa=True,
+        ).select_related("grupo", "asignatura")
+        self.fields["asignacion"].queryset = assignments
+        if not assignments.exists():
+            self.fields["asignacion"].help_text = (
+                "No tienes asignaciones activas para publicar actividades."
+            )
+

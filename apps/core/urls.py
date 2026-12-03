@@ -1,10 +1,29 @@
 
 from django.urls import path
 from . import views
+from apps.academics.views import (
+    activity_download,
+    assignment_list,
+    guardian_activity_list,
+    guardian_grade_list,
+    observation_create,
+    student_activity_list,
+    student_grade_list,
+    teacher_activity_create,
+    teacher_activity_list,
+    teacher_assignments,
+    teacher_grade_create,
+    teacher_grade_list,
+)
 
 urlpatterns = [
     # Dashboard principal
     path("inicio/", views.dashboard, name="dashboard"),
+    path(
+        "dashboard/admin/",
+        views.dashboard_admin,
+        name="dashboard_admin",
+    ),
 
     # Dashboards de roles
     path(
@@ -39,6 +58,11 @@ urlpatterns = [
     ),
 
     # Módulos del Rector
+    path(
+        "dashboard/rector/usuarios/",
+        views.rector_usuarios,
+        name="rector_usuarios",
+    ),
     path(
         "dashboard/rector/materias/",
         views.rector_materias,
@@ -130,6 +154,11 @@ path(
     name="coordinador_docentes",
 ),
 path(
+    "dashboard/coordinador/asignaciones/",
+    assignment_list,
+    name="coordinador_asignaciones",
+),
+path(
     "dashboard/coordinador/reportes/",
     views.panel_module,
     {"role": "coordinador", "module": "reportes"},
@@ -147,15 +176,41 @@ path(
 # ======================================
 path("dashboard/docente/clases/", views.panel_module,
      {"role": "docente", "module": "clases"}, name="docente_clases"),
+path(
+    "dashboard/docente/asignaciones/",
+    teacher_assignments,
+    name="docente_asignaciones",
+),
 
-path("dashboard/docente/notas/", views.panel_module,
-     {"role": "docente", "module": "notas"}, name="docente_notas"),
+path(
+    "dashboard/docente/notas/",
+    teacher_grade_list,
+    name="docente_notas",
+),
+path(
+    "dashboard/docente/notas/agregar/",
+    teacher_grade_create,
+    name="docente_grade_create",
+),
 
 path("dashboard/docente/observaciones/", views.panel_module,
      {"role": "docente", "module": "observaciones"}, name="docente_observaciones"),
+path(
+    "dashboard/docente/observaciones/agregar/",
+    observation_create,
+    name="docente_observation_create",
+),
 
-path("dashboard/docente/contenido/", views.panel_module,
-     {"role": "docente", "module": "contenido"}, name="docente_contenido"),
+path(
+    "dashboard/docente/contenido/",
+    teacher_activity_list,
+    name="docente_contenido",
+),
+path(
+    "dashboard/docente/contenido/agregar/",
+    teacher_activity_create,
+    name="docente_activity_create",
+),
 
 path("dashboard/docente/historial/", views.panel_module,
      {"role": "docente", "module": "historial"}, name="docente_historial"),
@@ -164,8 +219,16 @@ path("dashboard/docente/historial/", views.panel_module,
 # ======================================
 # ESTUDIANTE
 # ======================================
-path("dashboard/estudiante/notas/", views.panel_module,
-     {"role": "estudiante", "module": "notas"}, name="estudiante_notas"),
+path(
+    "dashboard/estudiante/notas/",
+    student_grade_list,
+    name="estudiante_notas",
+),
+path(
+    "dashboard/estudiante/contenido/",
+    student_activity_list,
+    name="estudiante_contenido",
+),
 
 path("dashboard/estudiante/horarios/", views.panel_module,
      {"role": "estudiante", "module": "horarios"}, name="estudiante_horarios"),
@@ -183,8 +246,16 @@ path("dashboard/estudiante/historial/", views.panel_module,
 # ======================================
 # ACUDIENTE
 # ======================================
-path("dashboard/acudiente/notas/", views.panel_module,
-     {"role": "acudiente", "module": "notas"}, name="acudiente_notas"),
+path(
+    "dashboard/acudiente/notas/",
+    guardian_grade_list,
+    name="acudiente_notas",
+),
+path(
+    "dashboard/acudiente/contenido/",
+    guardian_activity_list,
+    name="acudiente_contenido",
+),
 
 path("dashboard/acudiente/observaciones/", views.panel_module,
      {"role": "acudiente", "module": "observaciones"}, name="acudiente_observaciones"),
@@ -194,6 +265,11 @@ path("dashboard/acudiente/citaciones/", views.panel_module,
 
 path("dashboard/acudiente/boletines/", views.panel_module,
      {"role": "acudiente", "module": "boletines"}, name="acudiente_boletines"),
+path(
+    "dashboard/actividades/<int:pk>/archivo/",
+    activity_download,
+    name="activity_download",
+),
 
 path(
     "dashboard/configuracion/",

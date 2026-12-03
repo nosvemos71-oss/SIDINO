@@ -1,5 +1,6 @@
 from functools import wraps
 
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 
 
@@ -36,6 +37,7 @@ def get_active_role(user):
 def role_required(role):
     def decorator(view_func):
         @wraps(view_func)
+        @login_required
         def wrapped(request, *args, **kwargs):
             if get_active_role(request.user) != role:
                 raise PermissionDenied
