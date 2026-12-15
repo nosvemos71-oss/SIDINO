@@ -4,7 +4,7 @@ from django.contrib import messages
 from django.db.models.deletion import ProtectedError
 from django.http import Http404, HttpResponse
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError
+from django.db import DataError, IntegrityError, transaction
 from .forms import (InstitutionalUserForm, SubjectForm, CourseForm, ClassroomForm, AcademicPeriodForm,
                     AcademicAssignmentForm, SchoolScheduleForm, EnrollmentForm,
                     GuardianLinkForm)
@@ -39,10 +39,10 @@ def _log_rector_activity(request, action, module, description):
 
     ActivityLog.objects.create(
         actor_id=academic_id(actor, "rector"),
-        actor_name=actor.get_full_name().strip() or actor.get_username(),
+        actor_name=(actor.get_full_name().strip() or actor.get_username())[:150],
         action=action,
         module=module,
-        description=description,
+        description=description[:255],
     )
 
 
@@ -362,11 +362,11 @@ def _active_status(value, active="Activo", inactive="Inactivo"):
 def _rector_record(model, identifier):
     if model is GuardianLink:
         parts = str(identifier).split("-")
-        if len(parts) != 2 or not all(part.isascii() and part.isdigit() for part in parts):
+        if len(parts) != 2 or not all(len(part) <= 20 and part.isascii() and part.isdigit() for part in parts):
             raise Http404
         return get_object_or_404(model, pk=tuple(map(int, parts)), guardian__role_id=6, student__role_id=5)
     key = str(identifier)
-    if not key.isascii() or not key.isdigit():
+    if len(key) > 20 or not key.isascii() or not key.isdigit():
         raise Http404
     if model is Enrollment:
         return get_object_or_404(model, pk=int(key), student__role_id=5)
@@ -395,34 +395,38 @@ def rector_module(request, module):
     if module == "usuarios":
         User = get_user_model()
         edit_id = request.POST.get("object_id") if request.method == "POST" else request.GET.get("edit")
-        instance = get_object_or_404(User, pk=edit_id) if edit_id else None
+        instance = _rector_record(User, edit_id) if edit_id else None
         form = InstitutionalUserForm(
-            request.POST or None,
+            request.POST if request.method == "POST" else None,
             instance=instance,
             request=request,
         )
         if request.method == "POST" and form.is_valid():
             action = "update" if instance else "create"
 
-            user = form.save()
+            try:
+                with transaction.atomic():
+                    user = form.save()
 
-            target_name = user.get_full_name().strip() or user.get_username()
+                    target_name = user.get_full_name().strip() or user.get_username()
 
-            description = (
-                f"Editó el usuario {target_name}"
-                if action == "update"
-                else f"Creó el usuario {target_name}"
-            )
+                    description = (
+                        f"Editó el usuario {target_name}"
+                        if action == "update"
+                        else f"Creó el usuario {target_name}"
+                    )
 
-            _log_rector_activity(
-                request,
-                action,
-                "usuarios",
-                description,
-            )
+                    _log_rector_activity(
+                        request,
+                        action,
+                        "usuarios",
+                        description,
+                    )
 
-            messages.success(request, "Usuario guardado correctamente.")
-            return redirect(request.path)
+                    messages.success(request, "Usuario guardado correctamente.")
+                    return redirect(request.path)
+            except (IntegrityError, DataError):
+                form.add_error(None, "No se pudo guardar. Revisa los datos duplicados o relacionados.")
 
         data["form"] = form
         data["editing"] = bool(instance)
@@ -435,26 +439,30 @@ def rector_module(request, module):
         edit_id = request.POST.get("object_id") if request.method == "POST" else request.GET.get("edit")
         if edit_id:
             instance = _rector_record(model, edit_id)
-        form = form_class(request.POST or None, instance=instance)
+        form = form_class(request.POST if request.method == "POST" else None, instance=instance)
         if request.method == "POST" and form.is_valid():
             action = "update" if instance else "create"
 
-            record = form.save()
+            try:
+                with transaction.atomic():
+                    record = form.save()
 
-            description = (
-                f"Editó el registro: {record}"
-                if action == "update"
-                else f"Creó el registro: {record}"
-            )
+                    description = (
+                        f"Editó el registro: {record}"
+                        if action == "update"
+                        else f"Creó el registro: {record}"
+                    )
 
-            _log_rector_activity(
-                request,
-                action,
-                module,
-                description,
-            )
+                    _log_rector_activity(
+                        request,
+                        action,
+                        module,
+                        description,
+                    )
 
-            return redirect(request.path)
+                    return redirect(request.path)
+            except (IntegrityError, DataError):
+                form.add_error(None, "No se pudo guardar. Revisa los datos duplicados o relacionados.")
 
         data["form"] = form
         data["editing"] = bool(instance)
@@ -606,22 +614,30 @@ def rector_module(request, module):
     context = {"module_key": module, "module": data}
     return render(request, "dashboards/modules/rector/module.html", context)
 
+def _crear_registro(request, form_class, destination):
+    if request.method == "POST":
+        form = form_class(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    form.save()
+            except (IntegrityError, DataError):
+                messages.error(request, "No se pudo guardar. Revisa los datos duplicados o relacionados.")
+        else:
+            field, errors = next(iter(form.errors.items()))
+            label = form[field].label if field in form.fields else "Registro"
+            messages.error(request, f"{label}: {errors[0]}")
+    return redirect(destination)
+
+
 @role_required("rector")
 def rector_curso_crear(request):
-    if request.method == "POST":
-        form = CourseForm(request.POST)
-        if form.is_valid():
-            form.save()
-    return redirect("rector_cursos")
+    return _crear_registro(request, CourseForm, "rector_cursos")
 
 
 @role_required("rector")
 def rector_materia_crear(request):
-    if request.method == "POST":
-        form = SubjectForm(request.POST)
-        if form.is_valid():
-            form.save()
-    return redirect("rector_materias")
+    return _crear_registro(request, SubjectForm, "rector_materias")
 
 
 @role_required("rector")
@@ -648,18 +664,19 @@ def rector_registro_eliminar(request, module, pk):
                     else str(record)
                 )
 
-                record.delete()
+                with transaction.atomic():
+                    record.delete()
 
-                _log_rector_activity(
-                    request,
-                    "delete",
-                    module,
-                    f"Eliminó el registro: {target_name}",
-                )
+                    _log_rector_activity(
+                        request,
+                        "delete",
+                        module,
+                        f"Eliminó el registro: {target_name}",
+                    )
 
                 messages.success(request, "Registro eliminado correctamente.")
 
-            except (ProtectedError, IntegrityError):
+            except (ProtectedError, IntegrityError, DataError):
                 messages.error(request, "No se puede eliminar porque hay registros relacionados.")
     return redirect(f"rector_{module}")
 
@@ -674,19 +691,23 @@ def rector_usuario_toggle(request, pk):
         if user.pk == request.user.pk:
             messages.error(request, "No puedes cambiar el estado de tu propia cuenta.")
         else:
-            user.is_active = not user.is_active
-            user.save(update_fields=["is_active"])
+            try:
+                with transaction.atomic():
+                    user.is_active = not user.is_active
+                    user.save(update_fields=["is_active"])
 
-            action = "activate" if user.is_active else "deactivate"
-            estado = "activada" if user.is_active else "desactivada"
+                    action = "activate" if user.is_active else "deactivate"
+                    estado = "activada" if user.is_active else "desactivada"
 
-            _log_rector_activity(
-                request,
-                action,
-                "usuarios",
-                f"Cuenta de {user.get_full_name().strip() or user.get_username()} {estado}",
-            )
-
+                    _log_rector_activity(
+                        request,
+                        action,
+                        "usuarios",
+                        f"Cuenta de {user.get_full_name().strip() or user.get_username()} {estado}",
+                    )
+            except (IntegrityError, DataError):
+                messages.error(request, "No se pudo cambiar el estado de la cuenta.")
+                return redirect("rector_usuarios")
             messages.success(request, f"Cuenta {estado} correctamente.")
     return redirect("rector_usuarios")
 

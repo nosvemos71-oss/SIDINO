@@ -98,6 +98,7 @@ class InstitutionalUserForm(forms.Form):
 
     def clean_username(self):
         username = self.cleaned_data["username"].strip()
+        User._meta.get_field("username").run_validators(username)
         query = User.objects.filter(username__iexact=username)
 
         if self.instance:
@@ -110,6 +111,8 @@ class InstitutionalUserForm(forms.Form):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
+        if len(email) > 120:
+            raise forms.ValidationError("El correo académico admite máximo 120 caracteres.")
         query = User.objects.filter(email__iexact=email)
 
         if self.instance:

@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
+from django.db import DataError, IntegrityError
 from django.shortcuts import get_object_or_404, redirect, render
 
 from apps.permissions.decorators import permission_required
@@ -72,17 +73,20 @@ def user_create(request):
         )
 
         if form.is_valid():
-            institutional_user = form.save()
+            try:
+                institutional_user = form.save()
+            except (DataError, IntegrityError):
+                form.add_error(None, "No se pudo guardar la cuenta. Revisa el usuario, correo y rol.")
+            else:
+                messages.success(
+                    request,
+                    "El usuario institucional fue creado correctamente.",
+                )
 
-            messages.success(
-                request,
-                "El usuario institucional fue creado correctamente.",
-            )
-
-            return redirect(
-                "users:detail",
-                pk=institutional_user.pk,
-            )
+                return redirect(
+                    "users:detail",
+                    pk=institutional_user.pk,
+                )
     else:
         form = InstitutionalUserCreationForm(request=request)
 
@@ -109,17 +113,20 @@ def user_update(request, pk):
         )
 
         if form.is_valid():
-            form.save()
+            try:
+                form.save()
+            except (DataError, IntegrityError):
+                form.add_error(None, "No se pudo guardar la cuenta. Revisa el usuario, correo y rol.")
+            else:
+                messages.success(
+                    request,
+                    "Los datos del usuario fueron actualizados.",
+                )
 
-            messages.success(
-                request,
-                "Los datos del usuario fueron actualizados.",
-            )
-
-            return redirect(
-                "users:detail",
-                pk=institutional_user.pk,
-            )
+                return redirect(
+                    "users:detail",
+                    pk=institutional_user.pk,
+                )
     else:
         form = InstitutionalUserForm(
             instance=institutional_user,

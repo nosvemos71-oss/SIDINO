@@ -6,13 +6,15 @@ a la identidad acad?mica vinculada al docente autenticado.
 from decimal import Decimal, InvalidOperation
 import csv
 import io
+import re
 import unicodedata
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import connection, transaction
+from django.db import DataError, IntegrityError, connection, transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_http_methods, require_safe
 
@@ -102,10 +104,27 @@ def _contexto(request, docente_id, **extra):
 
 
 def _fecha_valida(value):
-    fecha = parse_date(value or "")
-    if not fecha:
+    try:
+        fecha = parse_date(value) if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value or "") else None
+    except ValueError:
+        fecha = None
+    if not fecha or fecha.year < 1000:
         raise ValidationError("Ingresa una fecha válida.")
     return fecha
+
+
+def _validar_programacion(fecha, estudiante_id, actual=None):
+    if fecha >= timezone.localdate():
+        return
+    if actual and (fecha, estudiante_id) == (actual["fecha"], actual["id_estudiante"]):
+        return
+    raise ValidationError("La fecha de la citación debe ser hoy o posterior.")
+
+
+def _detalle_error(error):
+    if isinstance(error, ValidationError) and error.messages:
+        return error.messages[0]
+    return "No se pudieron guardar los datos. Verifica los valores y las relaciones seleccionadas."
 
 
 def _decimal(value, label, minimo=None, maximo=None):
@@ -119,7 +138,10 @@ def _decimal(value, label, minimo=None, maximo=None):
         raise ValidationError(f"El campo {label} no puede ser menor que {minimo}.")
     if maximo is not None and number > Decimal(str(maximo)):
         raise ValidationError(f"El campo {label} no puede ser mayor que {maximo}.")
-    return number
+    rounded = number.quantize(Decimal("0.01"))
+    if number != rounded:
+        raise ValidationError("Usa como máximo dos decimales para la nota y el porcentaje.")
+    return rounded
 
 
 def _validar_matricula(matricula_id, asignacion_id):
@@ -159,6 +181,8 @@ def docente_observaciones(request):
                 if not _estudiante_matriculado(estudiante_id, asignacion_id):
                     raise ValidationError("El estudiante no está matriculado en esta clase.")
                 descripcion = (request.POST.get("descripcion") or "").strip()
+                if len(descripcion) > 5000:
+                    raise ValidationError("La descripción admite máximo 5000 caracteres.")
                 if not descripcion:
                     raise ValidationError("La descripción es obligatoria.")
                 fecha = _fecha_valida(request.POST.get("fecha"))
@@ -205,8 +229,8 @@ def docente_observaciones(request):
             raise
         except Http404:
             raise
-        except (ValueError, ValidationError) as error:
-            messages.error(request, error.messages[0] if isinstance(error, ValidationError) and error.messages else (str(error) or "Verifica los datos ingresados."))
+        except (ValueError, ValidationError, IntegrityError, DataError) as error:
+            messages.error(request, _detalle_error(error))
         return redirect("docente_observaciones")
 
     observaciones = _rows(
@@ -395,8 +419,6 @@ def _importar_notas_csv(upload, asignacion_id, docente_id):
                 raise ValidationError("El tipo de nota es obligatorio y admite máximo 60 caracteres.")
             valor = _decimal((fila.get("valor") or "").replace(",", "."), "nota", 0, 10)
             porcentaje = _decimal((fila.get("porcentaje") or "").replace(",", "."), "porcentaje", 0, 100)
-            if any(number != number.quantize(Decimal("0.01")) for number in (valor, porcentaje)):
-                raise ValidationError("Usa como máximo dos decimales para la nota y el porcentaje.")
             fecha = _fecha_valida((fila.get("fecha") or "").strip())
             clave = (matricula_id, tipo.casefold(), valor, porcentaje, fecha)
             if clave in vistas:
@@ -410,9 +432,11 @@ def _importar_notas_csv(upload, asignacion_id, docente_id):
             vistas.add(clave)
             correctas += 1
             informe.append({"fila": numero, "estado": "Importada", "detalle": f"Nota registrada para {coincidencias[0]['nombre']}."})
-        except (ValueError, ValidationError) as error:
-            detalle = error.messages[0] if isinstance(error, ValidationError) and error.messages else (str(error) or "Datos inválidos.")
+        except (ValueError, ValidationError, IntegrityError, DataError) as error:
+            detalle = _detalle_error(error)
             informe.append({"fila": numero, "estado": "Rechazada", "detalle": detalle})
+    if not informe:
+        raise ValidationError("El archivo CSV no contiene filas de datos.")
     return correctas, informe
 
 @role_required("docente")
@@ -436,8 +460,8 @@ def docente_notas(request):
                 messages.success(request, f"Importación finalizada: {correctas} fila(s) importada(s) y {rechazadas} rechazada(s).")
             except PermissionDenied:
                 raise
-            except (ValueError, ValidationError) as error:
-                detalle = error.messages[0] if isinstance(error, ValidationError) and error.messages else (str(error) or "Verifica el archivo.")
+            except (ValueError, ValidationError, IntegrityError, DataError) as error:
+                detalle = _detalle_error(error)
                 messages.error(request, detalle)
                 informe_importacion = [{"fila": "—", "estado": "No procesado", "detalle": detalle}]
             # Continuamos renderizando para que el docente pueda consultar el informe.
@@ -482,8 +506,8 @@ def docente_notas(request):
                     raise ValidationError("Operación no válida.")
             except (PermissionDenied, Http404):
                 raise
-            except (ValueError, ValidationError) as error:
-                messages.error(request, error.messages[0] if isinstance(error, ValidationError) and error.messages else (str(error) or "Verifica los datos ingresados."))
+            except (ValueError, ValidationError, IntegrityError, DataError) as error:
+                messages.error(request, _detalle_error(error))
             if accion != "importar_csv":
                 return redirect("docente_notas")
 
@@ -532,19 +556,23 @@ def docente_citaciones(request):
                 if not _estudiante_matriculado(estudiante_id, asignacion_id):
                     raise ValidationError("El estudiante no está matriculado en esta clase.")
                 motivo = (request.POST.get("motivo") or "").strip()
+                if len(motivo) > 2000:
+                    raise ValidationError("El motivo admite máximo 2000 caracteres.")
                 if not motivo:
                     raise ValidationError("El motivo de la citación es obligatorio.")
                 fecha = _fecha_valida(request.POST.get("fecha"))
                 with transaction.atomic():
                     if accion == "crear":
+                        _validar_programacion(fecha, estudiante_id)
                         citacion_id = _execute("INSERT INTO citacion (id_estudiante, id_asignacion, motivo, fecha) VALUES (%s, %s, %s, %s)", [estudiante_id, asignacion_id, motivo, fecha])
                         _registrar_historial(docente_id, f"Registró citación (ID {citacion_id})", "citacion")
                         messages.success(request, "La citación se registró correctamente.")
                     else:
                         citacion_id = int(request.POST.get("id_citacion", ""))
-                        actual = _row("""SELECT ci.id_citacion FROM citacion ci INNER JOIN asignacion_academica aa ON aa.id_asignacion=ci.id_asignacion WHERE ci.id_citacion=%s AND aa.id_docente=%s AND aa.id_asignacion=%s""", [citacion_id, docente_id, asignacion_id])
+                        actual = _row("""SELECT ci.fecha, ci.id_estudiante FROM citacion ci INNER JOIN asignacion_academica aa ON aa.id_asignacion=ci.id_asignacion WHERE ci.id_citacion=%s AND aa.id_docente=%s AND aa.id_asignacion=%s FOR UPDATE""", [citacion_id, docente_id, asignacion_id])
                         if not actual:
                             raise Http404
+                        _validar_programacion(fecha, estudiante_id, actual)
                         _execute("UPDATE citacion SET id_estudiante=%s, motivo=%s, fecha=%s WHERE id_citacion=%s AND id_asignacion=%s", [estudiante_id, motivo, fecha, citacion_id, asignacion_id])
                         _registrar_historial(docente_id, f"Editó citación (ID {citacion_id})", "citacion")
                         messages.success(request, "La citación se actualizó correctamente.")
@@ -561,10 +589,11 @@ def docente_citaciones(request):
                 raise ValidationError("Operación no válida.")
         except (PermissionDenied, Http404):
             raise
-        except (ValueError, ValidationError) as error:
-            detalle = error.messages[0] if isinstance(error, ValidationError) and error.messages else (str(error) or "Verifica los datos ingresados.")
+        except (ValueError, ValidationError, IntegrityError, DataError) as error:
+            detalle = _detalle_error(error)
             messages.error(request, detalle)
-        return redirect("docente_citaciones")
+        else:
+            return redirect("docente_citaciones")
     citaciones = _rows(
         """SELECT ci.id_citacion, ci.id_estudiante, ci.id_asignacion, ci.motivo, ci.fecha,
                   us.nombre AS estudiante, cu.nombre AS curso, ma.nombre AS materia
@@ -577,6 +606,11 @@ def docente_citaciones(request):
     clases = _asignaciones(docente_id)
     for clase in clases:
         clase["estudiantes"] = _estudiantes(clase["id_asignacion"])
+    crear = request.POST if request.POST.get("accion", "crear") == "crear" else {}
+    for item in citaciones:
+        if request.POST.get("accion") == "editar" and str(item["id_citacion"]) == request.POST.get("id_citacion"):
+            item["edicion"] = request.POST
     return render(request, "dashboards/docente/citaciones.html", {
+        "hoy": timezone.localdate(), "crear": crear,
         "docente_vinculado": True, "clases": clases, "citaciones": citaciones,
     })

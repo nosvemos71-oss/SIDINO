@@ -2,6 +2,7 @@
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.db import transaction
 
 from apps.permissions.roles import ROLE_NAMES
 
@@ -88,6 +89,8 @@ class InstitutionalUserForm(forms.ModelForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
+        if len(email) > 120:
+            raise forms.ValidationError("El correo académico admite máximo 120 caracteres.")
 
         existing = User.objects.filter(email__iexact=email)
 
@@ -121,6 +124,7 @@ class InstitutionalUserForm(forms.ModelForm):
 
         return value
 
+    @transaction.atomic
     def save(self, commit=True):
         user = super().save(commit=False)
 
@@ -188,6 +192,7 @@ class InstitutionalUserCreationForm(InstitutionalUserForm):
 
         return cleaned_data
 
+    @transaction.atomic
     def save(self, commit=True):
         user = super().save(commit=False)
         user.set_password(self.cleaned_data["password1"])
